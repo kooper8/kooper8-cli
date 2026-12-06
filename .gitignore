@@ -1,0 +1,6 @@
+.DS_Store
+.idea/
+coverage.out
+/oper8
+/bin/
+/dist/

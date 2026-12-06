@@ -1,0 +1,209 @@
+// Package client talks to the oper8 admin API with a personal access
+// token, and keeps the CLI's settings.
+package client
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+// UserAgent is sent with every request; the command sets it to
+// "oper8-cli/<version>".
+var UserAgent = "oper8-cli"
+
+// Config is where the API is and how to authenticate to it.
+type Config struct {
+	URL    string `json:"url"`    // the API's base URL, e.g. https://oper8.example.com/api
+	Token  string `json:"token"`  // a kap_ personal access token
+	Tenant string `json:"tenant"` // optional: the token's own tenant
+}
+
+// Env reads the setting OPER8_<name>, or KAG_<name> (the CLI's former
+// name) when that is unset.
+func Env(name string) string {
+	if v := os.Getenv("OPER8_" + name); v != "" {
+		return v
+	}
+	return os.Getenv("KAG_" + name)
+}
+
+// ConfigPath is $OPER8_CONFIG, or oper8/config.json in the user's config
+// directory (~/.config, $XDG_CONFIG_HOME, ~/Library/Application Support).
+// A config saved under the former name (kag/config.json) is used until a
+// new one exists.
+func ConfigPath() (string, error) {
+	if p := Env("CONFIG"); p != "" {
+		return p, nil
+	}
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return "", err
+	}
+	p := filepath.Join(dir, "oper8", "config.json")
+	if _, err := os.Stat(p); errors.Is(err, fs.ErrNotExist) {
+		if old := filepath.Join(dir, "kag", "config.json"); fileExists(old) {
+			return old, nil
+		}
+	}
+	return p, nil
+}
+
+func fileExists(p string) bool { _, err := os.Stat(p); return err == nil }
+
+// Load reads the saved config, then OPER8_URL, OPER8_TOKEN and
+// OPER8_TENANT over it.
+func Load() (Config, error) {
+	var c Config
+	if p, err := ConfigPath(); err == nil {
+		if b, err := os.ReadFile(p); err == nil {
+			if err := json.Unmarshal(b, &c); err != nil {
+				return c, fmt.Errorf("%s: %w", p, err)
+			}
+		}
+	}
+	if v := Env("URL"); v != "" {
+		c.URL = v
+	}
+	if v := Env("TOKEN"); v != "" {
+		c.Token = v
+	}
+	if v := Env("TENANT"); v != "" {
+		c.Tenant = v
+	}
+	return c, nil
+}
+
+// Save writes the config readable by its owner only: it holds a token.
+func Save(c Config) (string, error) {
+	p, err := ConfigPath()
+	if err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		return "", err
+	}
+	b, _ := json.MarshalIndent(c, "", "  ")
+	tmp := p + ".tmp"
+	if err := os.WriteFile(tmp, append(b, '\n'), 0o600); err != nil {
+		return "", err
+	}
+	return p, os.Rename(tmp, p)
+}
+
+// CheckURL refuses plain http except to this machine: the token would
+// travel in the clear.
+func CheckURL(raw string) (string, error) {
+	u, err := url.Parse(strings.TrimRight(raw, "/"))
+	if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") {
+		return "", errors.New("the URL must be http(s)://host[/path], e.g. https://oper8.example.com/api")
+	}
+	if u.Scheme == "http" {
+		h := u.Hostname()
+		if h != "localhost" && h != "127.0.0.1" && h != "::1" {
+			return "", errors.New("use https: the token would be sent in the clear (http is allowed only to localhost)")
+		}
+	}
+	return u.String(), nil
+}
+
+// Client is the admin API as one person, through their token.
+type Client struct {
+	Config
+	HTTP *http.Client
+}
+
+func New(c Config) (*Client, error) {
+	if c.URL == "" {
+		return nil, errors.New("not logged in: run oper8 login --url URL --token TOKEN (or set OPER8_URL and OPER8_TOKEN)")
+	}
+	u, err := CheckURL(c.URL)
+	if err != nil {
+		return nil, err
+	}
+	c.URL = u
+	return &Client{Config: c, HTTP: &http.Client{Timeout: 60 * time.Second}}, nil
+}
+
+// APIError is an answer other than 2xx.
+type APIError struct {
+	Status  int
+	Message string
+}
+
+func (e *APIError) Error() string { return fmt.Sprintf("%s (HTTP %d)", e.Message, e.Status) }
+
+// Do sends body (JSON, if not nil) and decodes the answer into out (if
+// not nil).
+func (c *Client) Do(ctx context.Context, method, path string, body, out any) error {
+	var rd io.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			return err
+		}
+		rd = bytes.NewReader(b)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.URL+path, rd)
+	if err != nil {
+		return err
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if c.Token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.Token)
+	}
+	if c.Tenant != "" {
+		req.Header.Set("X-Oper8-Tenant", c.Tenant)
+	}
+	req.Header.Set("User-Agent", UserAgent)
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	b, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
+	if err != nil {
+		return err
+	}
+	if resp.StatusCode/100 != 2 {
+		var e struct {
+			Error string `json:"error"`
+		}
+		_ = json.Unmarshal(b, &e)
+		if e.Error == "" {
+			e.Error = strings.TrimSpace(string(b))
+		}
+		if e.Error == "" {
+			e.Error = http.StatusText(resp.StatusCode)
+		}
+		return &APIError{Status: resp.StatusCode, Message: e.Error}
+	}
+	if out == nil || len(b) == 0 {
+		return nil
+	}
+	if raw, ok := out.(*json.RawMessage); ok {
+		*raw = append((*raw)[:0], b...)
+		return nil
+	}
+	return json.Unmarshal(b, out)
+}
+
+// Get is Do for a GET.
+func (c *Client) Get(ctx context.Context, path string, out any) error {
+	return c.Do(ctx, http.MethodGet, path, nil, out)
+}
+
+// Seg escapes one path segment.
+func Seg(s string) string { return url.PathEscape(s) }
