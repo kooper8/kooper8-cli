@@ -27,7 +27,7 @@ sha256sum --ignore-missing -c SHA256SUMS      # macOS: shasum -a 256 --ignore-mi
 
 ## Sign in
 
-Create an API token in the console (**Tokens**; tokens start with `kap_`), then:
+Create an API token in the console (**Tokens**; tokens start with `op8p_`), then:
 
 ```bash
 oper8 login --url https://oper8.example.com      # reads the token from stdin, or from OPER8_TOKEN

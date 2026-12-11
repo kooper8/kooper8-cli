@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"net/http"
 	"net/url"
 	"os"
@@ -25,23 +24,15 @@ var UserAgent = "oper8-cli"
 // Config is where the API is and how to authenticate to it.
 type Config struct {
 	URL    string `json:"url"`    // the API's base URL, e.g. https://oper8.example.com/api
-	Token  string `json:"token"`  // a kap_ personal access token
+	Token  string `json:"token"`  // a op8p_ personal access token
 	Tenant string `json:"tenant"` // optional: the token's own tenant
 }
 
-// Env reads the setting OPER8_<name>, or KAG_<name> (the CLI's former
-// name) when that is unset.
-func Env(name string) string {
-	if v := os.Getenv("OPER8_" + name); v != "" {
-		return v
-	}
-	return os.Getenv("KAG_" + name)
-}
+// Env reads the setting OPER8_<name>.
+func Env(name string) string { return os.Getenv("OPER8_" + name) }
 
 // ConfigPath is $OPER8_CONFIG, or oper8/config.json in the user's config
 // directory (~/.config, $XDG_CONFIG_HOME, ~/Library/Application Support).
-// A config saved under the former name (kag/config.json) is used until a
-// new one exists.
 func ConfigPath() (string, error) {
 	if p := Env("CONFIG"); p != "" {
 		return p, nil
@@ -50,16 +41,8 @@ func ConfigPath() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	p := filepath.Join(dir, "oper8", "config.json")
-	if _, err := os.Stat(p); errors.Is(err, fs.ErrNotExist) {
-		if old := filepath.Join(dir, "kag", "config.json"); fileExists(old) {
-			return old, nil
-		}
-	}
-	return p, nil
+	return filepath.Join(dir, "oper8", "config.json"), nil
 }
-
-func fileExists(p string) bool { _, err := os.Stat(p); return err == nil }
 
 // Load reads the saved config, then OPER8_URL, OPER8_TOKEN and
 // OPER8_TENANT over it.

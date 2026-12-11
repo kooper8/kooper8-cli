@@ -21,7 +21,7 @@ type fake struct {
 }
 
 func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.Header.Get("Authorization") != "Bearer kap_good" {
+	if r.Header.Get("Authorization") != "Bearer op8p_good" {
 		w.WriteHeader(401)
 		_, _ = io.WriteString(w, `{"error":"invalid or deleted API token"}`)
 		return
@@ -146,16 +146,16 @@ func TestLoginAndCommands(t *testing.T) {
 	if _, err := oper8(t, "", "whoami"); err == nil || !strings.Contains(err.Error(), "not logged in") {
 		t.Fatalf("before login: %v", err)
 	}
-	if _, err := oper8(t, "kap_good\n", "login", "--url", "http://oper8.example.com/api"); err == nil || !strings.Contains(err.Error(), "https") {
+	if _, err := oper8(t, "op8p_good\n", "login", "--url", "http://oper8.example.com/api"); err == nil || !strings.Contains(err.Error(), "https") {
 		t.Fatalf("plain http to a remote host: %v", err)
 	}
 	if _, err := oper8(t, "not-a-token\n", "login", "--url", url); err == nil {
 		t.Fatal("a non-token accepted")
 	}
-	if _, err := oper8(t, "kap_bad\n", "login", "--url", url); err == nil || !strings.Contains(err.Error(), "401") {
+	if _, err := oper8(t, "op8p_bad\n", "login", "--url", url); err == nil || !strings.Contains(err.Error(), "401") {
 		t.Fatalf("a bad token: %v", err)
 	}
-	out, err := oper8(t, "kap_good\n", "login", "--url", url+"/")
+	out, err := oper8(t, "op8p_good\n", "login", "--url", url+"/")
 	if err != nil || !strings.Contains(out, "ana@example.com (operator in default)") {
 		t.Fatalf("login: %q %v", out, err)
 	}
@@ -167,7 +167,7 @@ func TestLoginAndCommands(t *testing.T) {
 		t.Fatalf("whoami: %q", out)
 	}
 	// The environment overrides the saved token.
-	t.Setenv("OPER8_TOKEN", "kap_bad")
+	t.Setenv("OPER8_TOKEN", "op8p_bad")
 	if _, err := oper8(t, "", "whoami"); err == nil {
 		t.Fatal("OPER8_TOKEN ignored")
 	}

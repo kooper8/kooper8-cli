@@ -270,8 +270,8 @@ func (c *cmd) login(parse func() ([]string, error)) error {
 		line, _ := bufio.NewReader(c.in).ReadString('\n')
 		tok = strings.TrimSpace(line)
 	}
-	if !strings.HasPrefix(tok, "kap_") {
-		return errors.New("that is not a oper8 API token (they start kap_)")
+	if !strings.HasPrefix(tok, "op8p_") {
+		return errors.New("that is not an oper8 API token (they start op8p_)")
 	}
 	api, _ := client.New(client.Config{URL: base, Token: tok, Tenant: *tenant})
 	var me struct{ Email, Tenant, Role string }
