@@ -297,7 +297,10 @@ func (c *cmd) login(parse func() ([]string, error)) error {
 		return errors.New("that is not an oper8 API token (they start op8p_, or op8g_ for an agent)")
 	}
 	api, _ := client.New(client.Config{URL: base, Token: tok, Tenant: *tenant})
-	var me struct{ Email, Tenant, Role string }
+	var me struct {
+		Email, Tenant, Role string
+		Agent               *struct{ ID, Name string }
+	}
 	if err := api.Get(c.ctx, "/me", &me); err != nil {
 		return fmt.Errorf("the token did not work: %w", err)
 	}
@@ -305,7 +308,11 @@ func (c *cmd) login(parse func() ([]string, error)) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(c.out, "Logged in as %s (%s in %s). Saved to %s.\n", me.Email, me.Role, me.Tenant, p)
+	who := me.Email
+	if a := me.Agent; a != nil {
+		who = fmt.Sprintf("agent %s (%s) acting for %s", a.Name, a.ID, me.Email)
+	}
+	fmt.Fprintf(c.out, "Logged in as %s (%s in %s). Saved to %s.\n", who, me.Role, me.Tenant, p)
 	return nil
 }
 
@@ -324,8 +331,16 @@ func whoami(c *cmd, parse func() ([]string, error)) error {
 	if *c.json {
 		return c.raw(raw)
 	}
-	var me struct{ Email, Name, Tenant, Role, Via string }
+	var me struct {
+		Email, Name, Tenant, Role, Via string
+		Agent                          *struct{ ID, Name, OwnerEmail string }
+	}
 	_ = json.Unmarshal(raw, &me)
+	if a := me.Agent; a != nil {
+		// An agent identity's token: say so, and whom it acts for.
+		fmt.Fprintf(c.out, "agent %s (%s) acting for %s, %s at most, in tenant %s, at %s\n", a.Name, a.ID, a.OwnerEmail, me.Role, me.Tenant, api.URL)
+		return nil
+	}
 	fmt.Fprintf(c.out, "%s, %s in tenant %s, at %s\n", me.Email, me.Role, me.Tenant, api.URL)
 	return nil
 }

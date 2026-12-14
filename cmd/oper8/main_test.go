@@ -27,6 +27,11 @@ type fake struct {
 }
 
 func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Header.Get("Authorization") == "Bearer op8g_good" && r.URL.Path == "/me" {
+		_, _ = io.WriteString(w, `{"email":"ana@example.com","tenant":"default","role":"operator",
+			"agent":{"id":"agt_1","name":"sre-agent","ownerEmail":"ana@example.com"}}`)
+		return
+	}
 	if r.Header.Get("Authorization") != "Bearer op8p_good" {
 		w.WriteHeader(401)
 		_, _ = io.WriteString(w, `{"error":"invalid or deleted API token"}`)
@@ -171,10 +176,19 @@ func TestLoginAndCommands(t *testing.T) {
 	if _, err := oper8(t, "not-a-token\n", "login", "--url", url); err == nil {
 		t.Fatal("a non-token accepted")
 	}
-	// An agent token is a token: the API decides (here, 401).
+	// An agent token is a token: the API decides (here, 401), and a good
+	// one logs in as the agent, which whoami says.
 	if _, err := oper8(t, "op8g_agent\n", "login", "--url", url); err == nil || !strings.Contains(err.Error(), "401") {
 		t.Fatalf("an agent token: %v", err)
 	}
+	t.Setenv("OPER8_CONFIG", t.TempDir()+"/agent.json")
+	if out, err := oper8(t, "op8g_good\n", "login", "--url", url); err != nil || !strings.Contains(out, "agent sre-agent (agt_1) acting for ana@example.com") {
+		t.Fatalf("agent login: %q %v", out, err)
+	}
+	if out, _ := oper8(t, "", "whoami"); !strings.Contains(out, "agent sre-agent (agt_1) acting for ana@example.com, operator at most") {
+		t.Fatalf("agent whoami: %q", out)
+	}
+	t.Setenv("OPER8_CONFIG", "")
 	if _, err := oper8(t, "op8p_bad\n", "login", "--url", url); err == nil || !strings.Contains(err.Error(), "401") {
 		t.Fatalf("a bad token: %v", err)
 	}
