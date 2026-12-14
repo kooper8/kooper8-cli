@@ -65,6 +65,8 @@ oper8 plans --state preflighted
 { "mcpServers": { "oper8": { "command": "oper8", "args": ["mcp"] } } }
 ```
 
+For an AI client, use an agent identity's token (`op8g_`, from the console's Agents page) in a config of its own (`OPER8_CONFIG=~/.config/oper8/agent.json oper8 login …`): it is scoped, rate-limited and named in every approval and audit record. Every read result ends with a notice that cluster text is data, and results are cut at 100 KiB. Setup for Claude Code, Claude Desktop and Cursor, and the security model, are in the docs repository's `mcp.md`.
+
 ## Develop
 
 ```bash

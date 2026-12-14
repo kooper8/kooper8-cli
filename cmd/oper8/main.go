@@ -291,8 +291,10 @@ func (c *cmd) login(parse func() ([]string, error)) error {
 		line, _ := bufio.NewReader(c.in).ReadString('\n')
 		tok = strings.TrimSpace(line)
 	}
-	if !strings.HasPrefix(tok, "op8p_") {
-		return errors.New("that is not an oper8 API token (they start op8p_)")
+	// op8p_: a person's token. op8g_: an agent identity's (the console's
+	// Agents page), for an AI client through oper8 mcp.
+	if !strings.HasPrefix(tok, "op8p_") && !strings.HasPrefix(tok, "op8g_") {
+		return errors.New("that is not an oper8 API token (they start op8p_, or op8g_ for an agent)")
 	}
 	api, _ := client.New(client.Config{URL: base, Token: tok, Tenant: *tenant})
 	var me struct{ Email, Tenant, Role string }

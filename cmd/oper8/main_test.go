@@ -171,6 +171,10 @@ func TestLoginAndCommands(t *testing.T) {
 	if _, err := oper8(t, "not-a-token\n", "login", "--url", url); err == nil {
 		t.Fatal("a non-token accepted")
 	}
+	// An agent token is a token: the API decides (here, 401).
+	if _, err := oper8(t, "op8g_agent\n", "login", "--url", url); err == nil || !strings.Contains(err.Error(), "401") {
+		t.Fatalf("an agent token: %v", err)
+	}
 	if _, err := oper8(t, "op8p_bad\n", "login", "--url", url); err == nil || !strings.Contains(err.Error(), "401") {
 		t.Fatalf("a bad token: %v", err)
 	}
