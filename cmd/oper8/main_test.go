@@ -132,6 +132,10 @@ func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, `{"releases":true,"groups":[{"tool":"argocd","kind":"Application","name":"shop-api","objects":[{"kind":"Deployment","namespace":"shop","name":"api"}]},{"tool":"helm","kind":"Release","namespace":"shop","name":"web","chart":"web-1.2.0","objects":[],"revisions":[{"revision":7,"status":"deployed"}]}]}`)
 	case "GET /plans/p1":
 		_, _ = io.WriteString(w, `{"id":"p1","clusterId":"c1","state":"proposed","action":"scale_deployment","kind":"Deployment","namespace":"shop","name":"web","hash":"h-123","requiredApprovals":1,"preflight":{"risk":{"level":"low"},"blast":{"pods":2}}}`)
+	case "GET /plans/p2":
+		_, _ = io.WriteString(w, `{"id":"p2","clusterId":"c1","state":"preflighted","action":"rollout_undo","namespace":"shop","name":"web",
+			"reason":"bad image tag","proposedBy":{"name":"agent:sre-agent (agt_1)"},
+			"agent":{"id":"agt_1","name":"sre-agent","ownerEmail":"ana@example.com","client":"claude-code/2.1"}}`)
 	case "POST /plans/p1/approve", "POST /plans/p1/execute":
 		_, _ = io.WriteString(w, `{"id":"p1","state":"approved"}`)
 	case "POST /clusters/c1/plans":
@@ -469,5 +473,21 @@ func TestAudit(t *testing.T) {
 	}
 	if _, err := oper8(t, "", "audit", "export", "--format", "xml"); err == nil {
 		t.Fatal("xml accepted")
+	}
+}
+
+// An agent's plan names the person it acts for, its client, and its reason
+// as its own words.
+func TestAgentPlan(t *testing.T) {
+	_, url := setup(t)
+	if _, err := oper8(t, "op8p_good\n", "login", "--url", url); err != nil {
+		t.Fatal(err)
+	}
+	out, err := oper8(t, "", "plan", "p2")
+	for _, want := range []string{"proposed by agent:sre-agent (agt_1)", "an AI agent acting for ana@example.com, through claude-code/2.1",
+		`its reason (its own words): "bad image tag"`} {
+		if err != nil || !strings.Contains(out, want) {
+			t.Errorf("missing %q in %q (%v)", want, out, err)
+		}
 	}
 }

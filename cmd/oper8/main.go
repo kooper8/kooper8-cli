@@ -1223,6 +1223,7 @@ type plan struct {
 	Params                                                            map[string]string
 	CreatedAt                                                         time.Time
 	ProposedBy                                                        struct{ Name string }
+	Agent                                                             *struct{ ID, Name, OwnerEmail, Client string }
 	RequiredApprovals                                                 int
 	Approvals                                                         []struct{ By struct{ Name string } }
 	AutoRollback                                                      bool
@@ -1307,7 +1308,16 @@ func printPlan(w io.Writer, p plan) {
 		fmt.Fprintf(w, " %s=%s", k, v)
 	}
 	fmt.Fprintf(w, "\nproposed by %s %s", p.ProposedBy.Name, ago(p.CreatedAt))
-	if p.Reason != "" {
+	if a := p.Agent; a != nil {
+		// An AI agent: whom it acts for, and the client it named.
+		fmt.Fprintf(w, "\n  an AI agent acting for %s", a.OwnerEmail)
+		if a.Client != "" {
+			fmt.Fprintf(w, ", through %s", a.Client)
+		}
+		if p.Reason != "" {
+			fmt.Fprintf(w, "\n  its reason (its own words): %q", p.Reason)
+		}
+	} else if p.Reason != "" {
 		fmt.Fprintf(w, ": %q", p.Reason)
 	}
 	fmt.Fprintln(w)
