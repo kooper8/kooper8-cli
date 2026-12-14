@@ -55,11 +55,11 @@ oper8 propose prod-eu-1 scale_deployment shop/web replicas=4 --reason "Black Fri
 oper8 plans --state preflighted
 ```
 
-`oper8 help` lists every command: clusters and objects, logs, Helm and GitOps releases, cross-cluster search, rightsizing, vulnerabilities, posture and `who-can`, upgrade readiness, investigations and runbooks, scheduled checks, access requests, and change plans (`propose`, `apply`, `debug`, `approve`, `reject`, `execute`). Every command takes `-o json`.
+`oper8 help` lists every command: clusters and objects, logs, Helm and GitOps releases, chart repositories and search (`charts`), cross-cluster search, rightsizing, vulnerabilities, posture and `who-can`, upgrade readiness, investigations and runbooks, scheduled checks, access requests, and change plans (`propose`, `apply`, `debug`, `install`, `upgrade-release`, `rollback-release`, `uninstall`, `approve`, `reject`, `execute`). Every command takes `-o json`.
 
 ## MCP
 
-`oper8 mcp` is an MCP server on stdio with read tools, investigations and proposals. It uses the same saved config. For example, in an MCP client's configuration:
+`oper8 mcp` is an MCP server on stdio with read tools, investigations and proposals (`propose_change`, `propose_helm_install`, `propose_helm_upgrade`). There is no tool to approve or execute: a person decides. It uses the same saved config. For example, in an MCP client's configuration:
 
 ```json
 { "mcpServers": { "oper8": { "command": "oper8", "args": ["mcp"] } } }

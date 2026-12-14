@@ -17,6 +17,7 @@ import (
 	"io"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -512,6 +513,150 @@ var tools = map[string]tool{
 			return get(ctx, api, "/plans/"+client.Seg(a.str("id")))
 		},
 	},
+	"search_charts": {
+		desc: "Find Helm charts: with repo, list that chart repository's charts (the org's repositories: get them with " +
+			"source \"repos\"); otherwise search Artifact Hub (when the org allows it). Read-only.",
+		schema: obj(nil, map[string]any{
+			"query":  prop("string", "What to look for, e.g. \"postgres\"."),
+			"repo":   prop("string", "A chart repository's ID (from source repos), to list its charts instead of searching Artifact Hub."),
+			"source": prop("string", "\"repos\" lists the org's chart repositories."),
+		}), readOnly: true,
+		run: func(ctx context.Context, api *client.Client, a argv) (string, error) {
+			switch {
+			case a.str("source") == "repos":
+				return get(ctx, api, "/helm/repos")
+			case a.str("repo") != "":
+				q := url.Values{"repo": {a.str("repo")}, "q": {a.str("query")}}
+				return get(ctx, api, "/helm/charts?"+q.Encode())
+			}
+			if err := a.need("query"); err != nil {
+				return "", err
+			}
+			return get(ctx, api, "/helm/artifacthub?limit=20&q="+url.QueryEscape(a.str("query")))
+		},
+	},
+	"show_chart": {
+		desc: "A Helm chart's versions, or with version, its detail: digest, CRDs, templates, dependencies, default values " +
+			"and the start of its README. Source: repo (an org repository's ID) or artifact_hub (an Artifact Hub repository name). Read-only.",
+		schema: obj([]string{"chart"}, map[string]any{
+			"chart":        prop("string", "The chart's name."),
+			"repo":         prop("string", "An org chart repository's ID."),
+			"artifact_hub": prop("string", "An Artifact Hub repository name (the repo field of search_charts)."),
+			"version":      prop("string", "An exact version; without it, the versions are listed."),
+		}), readOnly: true,
+		run: func(ctx context.Context, api *client.Client, a argv) (string, error) {
+			q, err := chartQuery(a)
+			if err != nil {
+				return "", err
+			}
+			if a.str("version") == "" {
+				return get(ctx, api, "/helm/versions?"+q.Encode())
+			}
+			q.Set("version", a.str("version"))
+			var d map[string]any
+			if err := api.Get(ctx, "/helm/detail?"+q.Encode(), &d); err != nil {
+				return do(ctx, api, "GET", "/helm/detail?"+q.Encode(), nil) // for the error's text
+			}
+			if r, ok := d["readme"].(string); ok && len(r) > 6000 {
+				d["readme"], d["readmeTruncated"] = r[:6000], true
+			}
+			b, _ := json.MarshalIndent(d, "", "  ")
+			return string(b), nil
+		},
+	},
+	"propose_helm_install": {
+		desc: "Propose installing a Helm chart as a plan. oper8 pins the chart to its digest and the cluster dry-runs the " +
+			"install as you: the result lists every object it would create, the risk and the guardrails. Nothing is installed: " +
+			"a person approves and executes the plan in oper8. Never put secrets in values: every operator can read them; " +
+			"reference an existing Secret instead.",
+		schema: obj([]string{"cluster", "namespace", "release", "chart", "version", "reason"}, map[string]any{
+			"cluster":       pCluster,
+			"namespace":     prop("string", "The namespace to install into; it must exist."),
+			"release":       prop("string", "The release name."),
+			"chart":         prop("string", "The chart's name."),
+			"version":       prop("string", "The exact chart version."),
+			"repo":          prop("string", "An org chart repository's ID."),
+			"artifact_hub":  prop("string", "An Artifact Hub repository name."),
+			"values":        prop("string", "Values that override the chart's defaults, as YAML."),
+			"reason":        prop("string", "Why, for the people who review it."),
+			"auto_rollback": prop("boolean", "Uninstall it if its workloads do not become ready."),
+		}),
+		run: func(ctx context.Context, api *client.Client, a argv) (string, error) {
+			if err := a.need("cluster", "namespace", "release", "chart", "version", "reason"); err != nil {
+				return "", err
+			}
+			q, err := chartQuery(a)
+			if err != nil {
+				return "", err
+			}
+			chart := map[string]string{"name": a.str("chart"), "version": a.str("version")}
+			for k := range q {
+				if k != "chart" {
+					chart[k] = q.Get(k)
+				}
+			}
+			auto, _ := a["auto_rollback"].(bool)
+			body := map[string]any{"action": "helm_install", "namespace": a.str("namespace"), "name": a.str("release"),
+				"chart": chart, "values": a.str("values"), "reason": a.str("reason"), "autoRollback": auto}
+			text, err := do(ctx, api, "POST", "/clusters/"+client.Seg(a.str("cluster"))+"/plans", body)
+			if err != nil {
+				return "", err
+			}
+			return text + "\n\nThis plan is proposed, not executed. A person approves and executes it in oper8.", nil
+		},
+	},
+	"propose_helm_upgrade": {
+		desc: "Propose upgrading an existing Helm release as a plan: the lasting fix for objects Helm manages (a change made " +
+			"in the cluster is undone by the next Helm operation). By default the values are merged over the release's current " +
+			"values and its chart stays the same; give chart and version (and repo or artifact_hub) to move to another chart " +
+			"version. The cluster dry-runs the upgrade as you: the result lists each object it creates, updates and deletes, " +
+			"and which value paths change. Nothing changes: a person approves and executes the plan in oper8. Never put " +
+			"secrets in values; reference an existing Secret instead.",
+		schema: obj([]string{"cluster", "namespace", "release", "reason"}, map[string]any{
+			"cluster":      pCluster,
+			"namespace":    prop("string", "The release's namespace."),
+			"release":      prop("string", "The release name."),
+			"values":       prop("string", "The values to change, as YAML: only the keys that change, unless reset_values."),
+			"reset_values": prop("boolean", "Replace the release's values with these instead of merging over them."),
+			"chart":        prop("string", "To move to another chart version: the chart's name."),
+			"version":      prop("string", "With chart: the exact chart version."),
+			"repo":         prop("string", "With chart: an org chart repository's ID."),
+			"artifact_hub": prop("string", "With chart: an Artifact Hub repository name."),
+			"reason":       prop("string", "Why, for the people who review it."),
+		}),
+		run: func(ctx context.Context, api *client.Client, a argv) (string, error) {
+			if err := a.need("cluster", "namespace", "release", "reason"); err != nil {
+				return "", err
+			}
+			reset, _ := a["reset_values"].(bool)
+			body := map[string]any{"action": "helm_upgrade", "namespace": a.str("namespace"), "name": a.str("release"),
+				"values": a.str("values"), "reason": a.str("reason"),
+				"params": map[string]string{"reuseValues": strconv.FormatBool(!reset)}}
+			if a.str("chart") != "" {
+				if err := a.need("version"); err != nil {
+					return "", err
+				}
+				q, err := chartQuery(a)
+				if err != nil {
+					return "", err
+				}
+				chart := map[string]string{"name": a.str("chart"), "version": a.str("version")}
+				for k := range q {
+					if k != "chart" {
+						chart[k] = q.Get(k)
+					}
+				}
+				body["chart"] = chart
+			} else if strings.TrimSpace(a.str("values")) == "" {
+				return "", errors.New("nothing to change: give values, or a chart and version")
+			}
+			text, err := do(ctx, api, "POST", "/clusters/"+client.Seg(a.str("cluster"))+"/plans", body)
+			if err != nil {
+				return "", err
+			}
+			return text + "\n\nThis plan is proposed, not executed. A person approves and executes it in oper8.", nil
+		},
+	},
 	"propose_change": {
 		desc: "Propose a change as a plan. The cluster dry-runs it at once and the result shows the diff, risk, blast radius " +
 			"and guardrails. Nothing changes in the cluster: a person must approve and execute the plan in oper8. " +
@@ -519,7 +664,10 @@ var tools = map[string]tool{
 			"suspend_cronjob, cordon_node, uncordon_node, drain_node and delete_pod; the cluster's agent lists what it supports. " +
 			"apply_manifest takes a manifest (YAML or a JSON object) of one Deployment, StatefulSet, DaemonSet, Job, CronJob, " +
 			"Service, ConfigMap, HorizontalPodAutoscaler or PodDisruptionBudget and server-side-applies the fields it sets " +
-			"(name and namespace come from the manifest); pod specs that reach the node are refused.",
+			"(name and namespace come from the manifest); pod specs that reach the node are refused. " +
+			"helm_uninstall removes the Helm release namespace/name. To install a chart, use propose_helm_install; to change a " +
+			"release's values or chart version, propose_helm_upgrade. helm_rollback rolls the release namespace/name back to an " +
+			"earlier revision (params toRevision; without it, the one before the latest): the quick fix when an upgrade made things worse.",
 		schema: obj([]string{"cluster", "action", "reason"}, map[string]any{
 			"cluster": pCluster, "action": prop("string", "The action."),
 			"namespace": pNS, "name": prop("string", "The target object's name (not needed for apply_manifest)."),
@@ -531,6 +679,12 @@ var tools = map[string]tool{
 		run: func(ctx context.Context, api *client.Client, a argv) (string, error) {
 			if err := a.need("cluster", "action", "reason"); err != nil {
 				return "", err
+			}
+			if a.str("action") == "helm_install" {
+				return "", errors.New("use propose_helm_install for chart installs")
+			}
+			if a.str("action") == "helm_upgrade" {
+				return "", errors.New("use propose_helm_upgrade for release upgrades")
 			}
 			if act := a.str("action"); act == "debug_pod" || act == "end_debug" {
 				// A debug session is shell access for the token's person:
@@ -621,4 +775,23 @@ func investigation(ctx context.Context, api *client.Client, id string) (string, 
 	done := inv["state"] != "running"
 	b, err := json.Marshal(inv)
 	return string(b), done, err
+}
+
+// chartQuery is a chart tool's source and chart, as catalog query params.
+func chartQuery(a argv) (url.Values, error) {
+	if err := a.need("chart"); err != nil {
+		return nil, err
+	}
+	q := url.Values{"chart": {a.str("chart")}}
+	switch {
+	case a.str("repo") != "" && a.str("artifact_hub") != "":
+		return nil, errors.New("give repo or artifact_hub, not both")
+	case a.str("repo") != "":
+		q.Set("repo", a.str("repo"))
+	case a.str("artifact_hub") != "":
+		q.Set("artifactHub", a.str("artifact_hub"))
+	default:
+		return nil, errors.New("give repo (an org chart repository's ID) or artifact_hub (an Artifact Hub repository name)")
+	}
+	return q, nil
 }

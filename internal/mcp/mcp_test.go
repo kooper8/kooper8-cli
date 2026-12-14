@@ -162,7 +162,7 @@ func TestMCP(t *testing.T) {
 			t.Fatalf("schema of %v", m["name"])
 		}
 	}
-	for _, n := range []string{"list_clusters", "list_resources", "list_managed", "upgrade_readiness", "security_posture", "who_can", "search_objects", "fleet_overview", "rightsizing", "hygiene_checks", "search_runbook", "vulnerabilities", "read_logs", "investigate", "propose_change", "get_plan"} {
+	for _, n := range []string{"list_clusters", "list_resources", "list_managed", "upgrade_readiness", "security_posture", "who_can", "search_objects", "fleet_overview", "rightsizing", "hygiene_checks", "search_runbook", "vulnerabilities", "read_logs", "investigate", "propose_change", "get_plan", "search_charts", "show_chart", "propose_helm_install", "propose_helm_upgrade"} {
 		if !names[n] {
 			t.Fatalf("missing tool %s in %v", n, names)
 		}

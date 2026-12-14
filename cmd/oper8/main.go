@@ -63,6 +63,12 @@ Investigations (read-only, by the AI investigator):
   oper8 investigations [--cluster C]
   oper8 investigation ID
 
+Charts:
+  oper8 charts repos                     the org's chart repositories
+  oper8 charts search QUERY...           search Artifact Hub
+  oper8 charts list REPO [FILTER]        a repository's charts (--url URL for any repository)
+  oper8 charts show REPO/CHART [--version V] [--values] [--readme]
+
 Change plans:
   oper8 plans [--cluster C] [--state preflighted,approved]
   oper8 plan ID
@@ -71,6 +77,12 @@ Change plans:
                                        propose a debug session for yourself (another person approves)
   oper8 apply CLUSTER -f FILE [-n NS] [--reason R] [--auto-rollback]
                                        propose a manifest (one object; - reads stdin)
+  oper8 install CLUSTER NS/RELEASE REPO/CHART --version V [-f values.yaml] [--reason R] [--auto-rollback] [--skip-crds] [--disable-hooks]
+                                       propose a chart install (hub:REPO/CHART for Artifact Hub; --url URL CHART for any repository)
+  oper8 upgrade-release CLUSTER NS/RELEASE [REPO/CHART --version V] [-f values.yaml] [--reset-values] [--disable-hooks] [--reason R]
+  oper8 rollback-release CLUSTER NS/RELEASE [--to N] [--disable-hooks] [--auto-rollback] [--reason R]
+  oper8 uninstall CLUSTER NS/RELEASE [--reason R]
+                                       propose removing a Helm release
   oper8 approve ID [--comment C] [--yes]
   oper8 reject ID --comment C
   oper8 execute ID [--yes]
@@ -195,33 +207,38 @@ func connect() (*client.Client, error) {
 type handler func(c *cmd, parse func() ([]string, error)) error
 
 var commands = map[string]handler{
-	"whoami":         whoami,
-	"clusters":       clusters,
-	"get":            get,
-	"logs":           logs,
-	"releases":       releases,
-	"upgrade":        upgradeCheck,
-	"posture":        postureCheck,
-	"rightsize":      rightsize,
-	"checks":         checks,
-	"runbook":        runbookSearch,
-	"vulns":          vulnsCmd,
-	"access":         accessCmd,
-	"outcome":        outcome,
-	"search":         searchFleet,
-	"fleet":          fleetOverview,
-	"who-can":        whoCan,
-	"investigate":    investigate,
-	"investigations": investigations,
-	"investigation":  investigation,
-	"plans":          listPlans,
-	"plan":           showPlan,
-	"propose":        propose,
-	"apply":          applyFile,
-	"debug":          debugSession,
-	"approve":        approve,
-	"reject":         reject,
-	"execute":        execute,
+	"whoami":           whoami,
+	"clusters":         clusters,
+	"get":              get,
+	"logs":             logs,
+	"releases":         releases,
+	"upgrade":          upgradeCheck,
+	"posture":          postureCheck,
+	"rightsize":        rightsize,
+	"checks":           checks,
+	"runbook":          runbookSearch,
+	"vulns":            vulnsCmd,
+	"access":           accessCmd,
+	"outcome":          outcome,
+	"search":           searchFleet,
+	"fleet":            fleetOverview,
+	"who-can":          whoCan,
+	"investigate":      investigate,
+	"investigations":   investigations,
+	"investigation":    investigation,
+	"plans":            listPlans,
+	"plan":             showPlan,
+	"propose":          propose,
+	"apply":            applyFile,
+	"debug":            debugSession,
+	"approve":          approve,
+	"reject":           reject,
+	"execute":          execute,
+	"charts":           chartsCmd,
+	"install":          installChart,
+	"uninstall":        uninstallChart,
+	"upgrade-release":  upgradeChart,
+	"rollback-release": rollbackChart,
 }
 
 func (c *cmd) table(rows [][]string) {
@@ -1213,10 +1230,12 @@ type plan struct {
 		}
 		RollbackError string
 		Debug         *debugReport
+		Helm          *helmReport
 	}
 	Execution *struct {
 		Error string
 		Debug *debugReport
+		Helm  *helmReport
 	}
 	Verification *struct{ Status, Detail string }
 }
@@ -1297,6 +1316,9 @@ func printPlan(w io.Writer, p plan) {
 				fmt.Fprintf(w, "  %d value(s) redacted in this preview\n", a.Redacted)
 			}
 		}
+		if h := pf.Helm; h != nil {
+			printHelm(w, h, p.Action == "helm_install")
+		}
 		if d := pf.Debug; d != nil && !d.Ended {
 			fmt.Fprintf(w, "  debug session %s: %s may attach to container %s (%s) for %d minutes\n", d.Session, d.User, d.Container, d.Image, d.Minutes)
 		}
@@ -1321,6 +1343,16 @@ func printPlan(w io.Writer, p plan) {
 	}
 	if p.Execution != nil && p.Execution.Error != "" {
 		fmt.Fprintln(w, "Execution failed:", p.Execution.Error)
+	}
+	if (p.Action == "helm_install" || p.Action == "helm_upgrade" || p.Action == "helm_rollback") && p.Execution != nil && p.Execution.Helm != nil && p.Execution.Helm.Revision > 0 {
+		verb := "Installed"
+		if p.Action == "helm_upgrade" {
+			verb = "Upgraded"
+		}
+		if p.Action == "helm_rollback" {
+			verb = "Rolled back"
+		}
+		fmt.Fprintf(w, "%s: revision %d, %s\n", verb, p.Execution.Helm.Revision, p.Execution.Helm.Status)
 	}
 	if p.Execution != nil && p.Execution.Debug != nil && p.Execution.Debug.Attach != "" {
 		d := p.Execution.Debug
