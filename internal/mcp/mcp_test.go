@@ -21,11 +21,16 @@ type fakeAPI struct {
 	mu    sync.Mutex
 	calls []string
 	polls int
+	// clients are the X-Oper8-Client headers of non-GET requests.
+	clients []string
 }
 
 func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	f.calls = append(f.calls, r.Method+" "+r.URL.RequestURI())
+	if r.Method != http.MethodGet {
+		f.clients = append(f.clients, r.Header.Get("X-Oper8-Client"))
+	}
 	f.mu.Unlock()
 	if r.Header.Get("Authorization") != "Bearer op8p_test" {
 		w.WriteHeader(401)

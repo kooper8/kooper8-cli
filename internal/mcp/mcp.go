@@ -111,8 +111,19 @@ func (s *server) handle(ctx context.Context, req request) (any, *rpcError) {
 	case "initialize":
 		var p struct {
 			ProtocolVersion string `json:"protocolVersion"`
+			ClientInfo      struct {
+				Name    string `json:"name"`
+				Version string `json:"version"`
+			} `json:"clientInfo"`
 		}
 		_ = json.Unmarshal(req.Params, &p)
+		// The control plane records which MCP client proposed a plan.
+		if c := p.ClientInfo.Name; c != "" {
+			if p.ClientInfo.Version != "" {
+				c += "/" + p.ClientInfo.Version
+			}
+			s.api.SetCaller(c)
+		}
 		v := versions[0]
 		if slices.Contains(versions, p.ProtocolVersion) {
 			v = p.ProtocolVersion

@@ -44,6 +44,9 @@ Clusters:
   oper8 access request ROLE --for 1h --reason TEXT
                                        ask for a higher role for a while; another admin approves
   oper8 access approve|deny|revoke|cancel ID [--comment TEXT]
+  oper8 audit verify                     check the audit log's hash chain on this machine, and ask the server
+  oper8 audit export [--format json|csv] [--out FILE]
+                                       the audit log, oldest first, with agent and policy fields as columns
   oper8 vulns [CLUSTER] [--severity high] [--images] [--refresh]
                                        CVEs in running images (from Trivy Operator's scans), fleet-wide or one cluster
   oper8 runbook [QUERY...] [--cluster C] past incidents people recorded, best match first (newest without a query)
@@ -239,6 +242,7 @@ var commands = map[string]handler{
 	"uninstall":        uninstallChart,
 	"upgrade-release":  upgradeChart,
 	"rollback-release": rollbackChart,
+	"audit":            auditCmd,
 }
 
 func (c *cmd) table(rows [][]string) {

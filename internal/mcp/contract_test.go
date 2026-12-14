@@ -54,7 +54,8 @@ func sample(name string, prop map[string]any) any {
 
 func TestEveryToolOnlyReadsOrProposes(t *testing.T) {
 	s, f := start(t, "op8p_test")
-	s.call("initialize", map[string]any{"protocolVersion": "2025-06-18"})
+	s.call("initialize", map[string]any{"protocolVersion": "2025-06-18",
+		"clientInfo": map[string]any{"name": "claude-code", "version": "2.1\r\nX-Evil: 1"}})
 	list := s.call("tools/list", map[string]any{})["result"].(map[string]any)["tools"].([]any)
 	if len(list) < 10 {
 		t.Fatalf("only %d tools", len(list))
@@ -100,6 +101,16 @@ func TestEveryToolOnlyReadsOrProposes(t *testing.T) {
 	if proposers < 3 {
 		t.Errorf("only %d tool calls proposed a plan; the change tools were not exercised", proposers)
 	}
+
+	// Every write names the MCP client, stripped of control characters.
+	f.mu.Lock()
+	for _, c := range f.clients {
+		if c != "claude-code/2.1X-Evil: 1" {
+			t.Errorf("X-Oper8-Client %q", c)
+			break
+		}
+	}
+	f.mu.Unlock()
 
 	// A debug session (a shell) is never proposed through MCP.
 	f.mu.Lock()
