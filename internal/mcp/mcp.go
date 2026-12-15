@@ -79,6 +79,17 @@ func Serve(ctx context.Context, api *client.Client, in io.Reader, out io.Writer)
 		if len(req.ID) == 0 { // a notification: nothing to answer
 			continue
 		}
+		if req.Method == "initialize" {
+			// In order, before any later call: it sets the client name the
+			// control plane's audit records carry with each plan.
+			res, err := s.handle(ctx, req)
+			resp := response{JSONRPC: "2.0", ID: req.ID, Result: res}
+			if err != nil {
+				resp.Result, resp.Error = nil, err
+			}
+			s.write(resp)
+			continue
+		}
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
