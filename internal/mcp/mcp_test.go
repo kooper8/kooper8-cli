@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -239,5 +240,32 @@ func TestMCPBadToken(t *testing.T) {
 	s.call("initialize", map[string]any{"protocolVersion": "2025-06-18"})
 	if text, isErr := s.tool("list_clusters", nil); !isErr || !strings.Contains(text, "401") {
 		t.Fatalf("bad token: %q %v", text, isErr)
+	}
+}
+
+// A client that sends a call right after initialize, without waiting for
+// the answer (as a script does), still has its name on that call: the
+// audit log records which client proposed a plan.
+func TestInitializeBeforeTheNextCall(t *testing.T) {
+	for i := 0; i < 50; i++ {
+		f := &fakeAPI{}
+		srv := httptest.NewServer(f)
+		api, err := client.New(client.Config{URL: srv.URL, Token: "op8p_test"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		in := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","clientInfo":{"name":"script","version":"1"}}}` + "\n" +
+			`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"investigate","arguments":{"cluster":"c1","question":"why?"}}}` + "\n"
+		mcp.InvestigationWait = time.Millisecond
+		if err := mcp.Serve(context.Background(), api, strings.NewReader(in), io.Discard); err != nil {
+			t.Fatal(err)
+		}
+		srv.Close()
+		f.mu.Lock()
+		clients := slices.Clone(f.clients)
+		f.mu.Unlock()
+		if len(clients) == 0 || clients[0] != "script/1" {
+			t.Fatalf("run %d: the call after initialize sent X-Oper8-Client %q", i, clients)
+		}
 	}
 }
