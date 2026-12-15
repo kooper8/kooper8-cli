@@ -59,7 +59,7 @@ oper8 plans --state preflighted
 
 ## MCP
 
-`oper8 mcp` is an MCP server on stdio with read tools, investigations and proposals (`propose_change`, `propose_helm_install`, `propose_helm_upgrade`). There is no tool to approve or execute: a person decides. It uses the same saved config. For example, in an MCP client's configuration:
+`oper8 mcp` is an MCP server on stdio with read tools, investigations, proposals (`propose_change`, `propose_helm_install`, `propose_helm_upgrade`) and `execute_plan`, which runs a plan only after a person has approved it. There is no tool to approve, reject or revert: a person decides. It uses the same saved config. For example, in an MCP client's configuration:
 
 ```json
 { "mcpServers": { "oper8": { "command": "oper8", "args": ["mcp"] } } }
