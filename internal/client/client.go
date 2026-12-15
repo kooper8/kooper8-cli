@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -24,7 +25,7 @@ var UserAgent = "oper8-cli"
 // Config is where the API is and how to authenticate to it.
 type Config struct {
 	URL    string `json:"url"`    // the API's base URL, e.g. https://oper8.example.com/api
-	Token  string `json:"token"`  // a op8p_ personal access token
+	Token  string `json:"token"`  // an op8p_ personal or op8g_ agent token
 	Tenant string `json:"tenant"` // optional: the token's own tenant
 }
 
@@ -104,6 +105,23 @@ func CheckURL(raw string) (string, error) {
 type Client struct {
 	Config
 	HTTP *http.Client
+	// caller is the program driving this client, such as an MCP client
+	// ("claude-code/2.1"), sent as X-Oper8-Client for the audit log.
+	caller atomic.Pointer[string]
+}
+
+// SetCaller names the program driving this client (see X-Oper8-Client).
+// It is bounded and stripped to printable ASCII: it is the caller's claim,
+// recorded as such, never trusted.
+func (c *Client) SetCaller(name string) {
+	b := make([]byte, 0, len(name))
+	for i := 0; i < len(name) && len(b) < 100; i++ {
+		if ch := name[i]; ch >= 0x20 && ch < 0x7f {
+			b = append(b, ch)
+		}
+	}
+	s := string(b)
+	c.caller.Store(&s)
 }
 
 func New(c Config) (*Client, error) {
@@ -151,6 +169,9 @@ func (c *Client) Do(ctx context.Context, method, path string, body, out any) err
 		req.Header.Set("X-Oper8-Tenant", c.Tenant)
 	}
 	req.Header.Set("User-Agent", UserAgent)
+	if v := c.caller.Load(); v != nil && *v != "" {
+		req.Header.Set("X-Oper8-Client", *v)
+	}
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
 		return err

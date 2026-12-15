@@ -44,6 +44,9 @@ Clusters:
   oper8 access request ROLE --for 1h --reason TEXT
                                        ask for a higher role for a while; another admin approves
   oper8 access approve|deny|revoke|cancel ID [--comment TEXT]
+  oper8 audit verify                     check the audit log's hash chain on this machine, and ask the server
+  oper8 audit export [--format json|csv] [--out FILE]
+                                       the audit log, oldest first, with agent and policy fields as columns
   oper8 vulns [CLUSTER] [--severity high] [--images] [--refresh]
                                        CVEs in running images (from Trivy Operator's scans), fleet-wide or one cluster
   oper8 runbook [QUERY...] [--cluster C] past incidents people recorded, best match first (newest without a query)
@@ -239,6 +242,7 @@ var commands = map[string]handler{
 	"uninstall":        uninstallChart,
 	"upgrade-release":  upgradeChart,
 	"rollback-release": rollbackChart,
+	"audit":            auditCmd,
 }
 
 func (c *cmd) table(rows [][]string) {
@@ -287,11 +291,16 @@ func (c *cmd) login(parse func() ([]string, error)) error {
 		line, _ := bufio.NewReader(c.in).ReadString('\n')
 		tok = strings.TrimSpace(line)
 	}
-	if !strings.HasPrefix(tok, "op8p_") {
-		return errors.New("that is not an oper8 API token (they start op8p_)")
+	// op8p_: a person's token. op8g_: an agent identity's (the console's
+	// Agents page), for an AI client through oper8 mcp.
+	if !strings.HasPrefix(tok, "op8p_") && !strings.HasPrefix(tok, "op8g_") {
+		return errors.New("that is not an oper8 API token (they start op8p_, or op8g_ for an agent)")
 	}
 	api, _ := client.New(client.Config{URL: base, Token: tok, Tenant: *tenant})
-	var me struct{ Email, Tenant, Role string }
+	var me struct {
+		Email, Tenant, Role string
+		Agent               *struct{ ID, Name string }
+	}
 	if err := api.Get(c.ctx, "/me", &me); err != nil {
 		return fmt.Errorf("the token did not work: %w", err)
 	}
@@ -299,7 +308,11 @@ func (c *cmd) login(parse func() ([]string, error)) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(c.out, "Logged in as %s (%s in %s). Saved to %s.\n", me.Email, me.Role, me.Tenant, p)
+	who := me.Email
+	if a := me.Agent; a != nil {
+		who = fmt.Sprintf("agent %s (%s) acting for %s", a.Name, a.ID, me.Email)
+	}
+	fmt.Fprintf(c.out, "Logged in as %s (%s in %s). Saved to %s.\n", who, me.Role, me.Tenant, p)
 	return nil
 }
 
@@ -318,8 +331,16 @@ func whoami(c *cmd, parse func() ([]string, error)) error {
 	if *c.json {
 		return c.raw(raw)
 	}
-	var me struct{ Email, Name, Tenant, Role, Via string }
+	var me struct {
+		Email, Name, Tenant, Role, Via string
+		Agent                          *struct{ ID, Name, OwnerEmail string }
+	}
 	_ = json.Unmarshal(raw, &me)
+	if a := me.Agent; a != nil {
+		// An agent identity's token: say so, and whom it acts for.
+		fmt.Fprintf(c.out, "agent %s (%s) acting for %s, %s at most, in tenant %s, at %s\n", a.Name, a.ID, a.OwnerEmail, me.Role, me.Tenant, api.URL)
+		return nil
+	}
 	fmt.Fprintf(c.out, "%s, %s in tenant %s, at %s\n", me.Email, me.Role, me.Tenant, api.URL)
 	return nil
 }
@@ -1202,6 +1223,7 @@ type plan struct {
 	Params                                                            map[string]string
 	CreatedAt                                                         time.Time
 	ProposedBy                                                        struct{ Name string }
+	Agent                                                             *struct{ ID, Name, OwnerEmail, Client string }
 	RequiredApprovals                                                 int
 	Approvals                                                         []struct{ By struct{ Name string } }
 	AutoRollback                                                      bool
@@ -1286,7 +1308,16 @@ func printPlan(w io.Writer, p plan) {
 		fmt.Fprintf(w, " %s=%s", k, v)
 	}
 	fmt.Fprintf(w, "\nproposed by %s %s", p.ProposedBy.Name, ago(p.CreatedAt))
-	if p.Reason != "" {
+	if a := p.Agent; a != nil {
+		// An AI agent: whom it acts for, and the client it named.
+		fmt.Fprintf(w, "\n  an AI agent acting for %s", a.OwnerEmail)
+		if a.Client != "" {
+			fmt.Fprintf(w, ", through %s", a.Client)
+		}
+		if p.Reason != "" {
+			fmt.Fprintf(w, "\n  its reason (its own words): %q", p.Reason)
+		}
+	} else if p.Reason != "" {
 		fmt.Fprintf(w, ": %q", p.Reason)
 	}
 	fmt.Fprintln(w)

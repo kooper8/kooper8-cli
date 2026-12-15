@@ -3,14 +3,19 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/csv"
 	"encoding/json"
+	"fmt"
+	"github.com/oper8-live/oper8-cli/internal/auditchain"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/oper8-live/oper8-cli/internal/client"
 )
@@ -18,9 +23,15 @@ import (
 type fake struct {
 	mu     sync.Mutex
 	bodies map[string]map[string]any
+	audit  []auditchain.Record // ascending
 }
 
 func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Header.Get("Authorization") == "Bearer op8g_good" && r.URL.Path == "/me" {
+		_, _ = io.WriteString(w, `{"email":"ana@example.com","tenant":"default","role":"operator",
+			"agent":{"id":"agt_1","name":"sre-agent","ownerEmail":"ana@example.com"}}`)
+		return
+	}
 	if r.Header.Get("Authorization") != "Bearer op8p_good" {
 		w.WriteHeader(401)
 		_, _ = io.WriteString(w, `{"error":"invalid or deleted API token"}`)
@@ -32,6 +43,19 @@ func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.bodies[r.Method+" "+r.URL.Path] = body
 	f.mu.Unlock()
 	switch r.Method + " " + r.URL.Path {
+	case "GET /audit":
+		// Newest first, below ?before, at most ?limit (as the control plane).
+		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+		before, _ := strconv.ParseInt(r.URL.Query().Get("before"), 10, 64)
+		page := []auditchain.Record{}
+		for i := len(f.audit) - 1; i >= 0 && len(page) < limit; i-- {
+			if before == 0 || f.audit[i].Seq < before {
+				page = append(page, f.audit[i])
+			}
+		}
+		_ = json.NewEncoder(w).Encode(page)
+	case "GET /audit/verify":
+		_, _ = fmt.Fprintf(w, `{"ok":true,"entries":%d}`, len(f.audit))
 	case "GET /me":
 		_, _ = io.WriteString(w, `{"email":"ana@example.com","tenant":"default","role":"operator"}`)
 	case "GET /clusters/c1/resources/Pod":
@@ -108,6 +132,10 @@ func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, `{"releases":true,"groups":[{"tool":"argocd","kind":"Application","name":"shop-api","objects":[{"kind":"Deployment","namespace":"shop","name":"api"}]},{"tool":"helm","kind":"Release","namespace":"shop","name":"web","chart":"web-1.2.0","objects":[],"revisions":[{"revision":7,"status":"deployed"}]}]}`)
 	case "GET /plans/p1":
 		_, _ = io.WriteString(w, `{"id":"p1","clusterId":"c1","state":"proposed","action":"scale_deployment","kind":"Deployment","namespace":"shop","name":"web","hash":"h-123","requiredApprovals":1,"preflight":{"risk":{"level":"low"},"blast":{"pods":2}}}`)
+	case "GET /plans/p2":
+		_, _ = io.WriteString(w, `{"id":"p2","clusterId":"c1","state":"preflighted","action":"rollout_undo","namespace":"shop","name":"web",
+			"reason":"bad image tag","proposedBy":{"name":"agent:sre-agent (agt_1)"},
+			"agent":{"id":"agt_1","name":"sre-agent","ownerEmail":"ana@example.com","client":"claude-code/2.1"}}`)
 	case "POST /plans/p1/approve", "POST /plans/p1/execute":
 		_, _ = io.WriteString(w, `{"id":"p1","state":"approved"}`)
 	case "POST /clusters/c1/plans":
@@ -152,6 +180,19 @@ func TestLoginAndCommands(t *testing.T) {
 	if _, err := oper8(t, "not-a-token\n", "login", "--url", url); err == nil {
 		t.Fatal("a non-token accepted")
 	}
+	// An agent token is a token: the API decides (here, 401), and a good
+	// one logs in as the agent, which whoami says.
+	if _, err := oper8(t, "op8g_agent\n", "login", "--url", url); err == nil || !strings.Contains(err.Error(), "401") {
+		t.Fatalf("an agent token: %v", err)
+	}
+	t.Setenv("OPER8_CONFIG", t.TempDir()+"/agent.json")
+	if out, err := oper8(t, "op8g_good\n", "login", "--url", url); err != nil || !strings.Contains(out, "agent sre-agent (agt_1) acting for ana@example.com") {
+		t.Fatalf("agent login: %q %v", out, err)
+	}
+	if out, _ := oper8(t, "", "whoami"); !strings.Contains(out, "agent sre-agent (agt_1) acting for ana@example.com, operator at most") {
+		t.Fatalf("agent whoami: %q", out)
+	}
+	t.Setenv("OPER8_CONFIG", "")
 	if _, err := oper8(t, "op8p_bad\n", "login", "--url", url); err == nil || !strings.Contains(err.Error(), "401") {
 		t.Fatalf("a bad token: %v", err)
 	}
@@ -364,5 +405,89 @@ func TestVersion(t *testing.T) {
 	// Tests run without ldflags or a module version, so it reports dev.
 	if !strings.HasPrefix(out.String(), "oper8 dev (") {
 		t.Fatalf("version: %q", out.String())
+	}
+}
+
+// WS4.6: the audit log is paged in, checked on this machine and exported
+// with the agent fields as columns.
+func TestAudit(t *testing.T) {
+	f, url := setup(t)
+	if _, err := oper8(t, "op8p_good\n", "login", "--url", url); err != nil {
+		t.Fatal(err)
+	}
+	prev := auditchain.Genesis
+	at := time.Date(2026, 12, 14, 9, 0, 0, 0, time.UTC)
+	for i := int64(1); i <= 1203; i++ {
+		r := auditchain.Record{Seq: i, Time: at.Add(time.Duration(i) * time.Second), Actor: "admin@example.com", Action: "cluster.view", PrevHash: prev}
+		if i == 1200 {
+			r.Actor, r.Action, r.Target = "agent:bot (agt_1)", "plan.propose", "cluster/c1"
+			r.Details = map[string]string{"principalType": "agent", "agentId": "agt_1", "agentOwner": "u_1", "client": "claude-code/2.1",
+				"plan": "pl_1", "reason": "=HYPERLINK(\"http://evil\")", "signingKeyId": "k1"}
+		}
+		r.Hash = auditchain.Hash(prev, r)
+		prev = r.Hash
+		f.audit = append(f.audit, r)
+	}
+	out, err := oper8(t, "", "audit", "verify")
+	if err != nil || !strings.Contains(out, "local:  ok, 1203 records (seq 1-1203)") || !strings.Contains(out, "from genesis") || !strings.Contains(out, "server: ok") {
+		t.Fatalf("verify: %q %v", out, err)
+	}
+
+	out, err = oper8(t, "", "audit", "export", "--format", "csv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := csv.NewReader(strings.NewReader(out)).ReadAll()
+	if err != nil || len(rows) != 1204 {
+		t.Fatalf("csv: %d rows, %v", len(rows), err)
+	}
+	col := map[string]int{}
+	for i, h := range rows[0] {
+		col[h] = i
+	}
+	agentRow := rows[1200]
+	for k, want := range map[string]string{"seq": "1200", "principalType": "agent", "agentId": "agt_1", "agentOwner": "u_1",
+		"client": "claude-code/2.1", "plan": "pl_1", "signingKeyId": "k1", "reason": "'=HYPERLINK(\"http://evil\")"} {
+		if agentRow[col[k]] != want {
+			t.Errorf("csv %s = %q, want %q", k, agentRow[col[k]], want)
+		}
+	}
+	if rows[1][col["seq"]] != "1" || rows[1][col["hash"]] == "" {
+		t.Errorf("first row: %v", rows[1])
+	}
+
+	path := t.TempDir() + "/audit.json"
+	if _, err := oper8(t, "", "audit", "export", "--out", path); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(path)
+	var back []auditchain.Record
+	if err := json.Unmarshal(b, &back); err != nil || len(back) != 1203 || !auditchain.Verify(back).OK {
+		t.Fatalf("json export: %d records, %v", len(back), err)
+	}
+
+	// An altered record fails, on this machine, even when the server says ok.
+	f.audit[1199].Details["client"] = "someone-else"
+	if out, err := oper8(t, "", "audit", "verify"); err == nil || !strings.Contains(out, "BROKEN at seq 1200") {
+		t.Fatalf("tampered: %q %v", out, err)
+	}
+	if _, err := oper8(t, "", "audit", "export", "--format", "xml"); err == nil {
+		t.Fatal("xml accepted")
+	}
+}
+
+// An agent's plan names the person it acts for, its client, and its reason
+// as its own words.
+func TestAgentPlan(t *testing.T) {
+	_, url := setup(t)
+	if _, err := oper8(t, "op8p_good\n", "login", "--url", url); err != nil {
+		t.Fatal(err)
+	}
+	out, err := oper8(t, "", "plan", "p2")
+	for _, want := range []string{"proposed by agent:sre-agent (agt_1)", "an AI agent acting for ana@example.com, through claude-code/2.1",
+		`its reason (its own words): "bad image tag"`} {
+		if err != nil || !strings.Contains(out, want) {
+			t.Errorf("missing %q in %q (%v)", want, out, err)
+		}
 	}
 }

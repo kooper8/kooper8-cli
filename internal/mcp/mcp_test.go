@@ -21,11 +21,16 @@ type fakeAPI struct {
 	mu    sync.Mutex
 	calls []string
 	polls int
+	// clients are the X-Oper8-Client headers of non-GET requests.
+	clients []string
 }
 
 func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	f.calls = append(f.calls, r.Method+" "+r.URL.RequestURI())
+	if r.Method != http.MethodGet {
+		f.clients = append(f.clients, r.Header.Get("X-Oper8-Client"))
+	}
 	f.mu.Unlock()
 	if r.Header.Get("Authorization") != "Bearer op8p_test" {
 		w.WriteHeader(401)
@@ -82,7 +87,13 @@ func start(t *testing.T, token string) (*session, *fakeAPI) {
 	f := &fakeAPI{}
 	srv := httptest.NewServer(f)
 	t.Cleanup(srv.Close)
-	api, err := client.New(client.Config{URL: srv.URL, Token: token})
+	return startAt(t, srv.URL, token), f
+}
+
+// startAt serves MCP against the API at url.
+func startAt(t *testing.T, url, token string) *session {
+	t.Helper()
+	api, err := client.New(client.Config{URL: url, Token: token})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +109,7 @@ func start(t *testing.T, token string) (*session, *fakeAPI) {
 	t.Cleanup(func() { _ = inW.Close(); cancel(); <-done })
 	sc := bufio.NewScanner(outR)
 	sc.Buffer(make([]byte, 1<<20), 1<<20)
-	return &session{t: t, in: inW, out: sc}, f
+	return &session{t: t, in: inW, out: sc}
 }
 
 func (s *session) send(raw string) {
