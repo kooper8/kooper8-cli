@@ -67,6 +67,17 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		b, _ := json.Marshal(map[string]any{"id": "p1", "state": "proposed", "params": body["params"], "autoRollback": body["autoRollback"]})
 		_, _ = w.Write(b)
+	case "GET /plans/inv1", "GET /plans/ok":
+		_, _ = io.WriteString(w, `{"id":"ok","state":"approved","approvals":[{"by":{"name":"admin@example.com"}}]}`)
+	case "GET /plans/waiting":
+		_, _ = io.WriteString(w, `{"id":"waiting","state":"preflighted","requiredApprovals":1,"approvals":[]}`)
+	case "GET /plans/noapproval":
+		// Approved with no approval on record: not something a person approved.
+		_, _ = io.WriteString(w, `{"id":"noapproval","state":"approved","approvals":[]}`)
+	case "GET /plans/mine":
+		_, _ = io.WriteString(w, `{"id":"mine","state":"preflighted","requiredApprovals":0,"approvals":[]}`)
+	case "POST /plans/inv1/execute", "POST /plans/ok/execute":
+		_, _ = io.WriteString(w, `{"id":"ok","state":"verifying"}`)
 	case "POST /clusters/c1/logs":
 		w.WriteHeader(403)
 		_, _ = io.WriteString(w, `{"error":"the read-logs tier is off"}`)
@@ -174,14 +185,15 @@ func TestMCP(t *testing.T) {
 			t.Fatalf("schema of %v", m["name"])
 		}
 	}
-	for _, n := range []string{"list_clusters", "list_resources", "list_managed", "upgrade_readiness", "security_posture", "who_can", "search_objects", "fleet_overview", "rightsizing", "hygiene_checks", "search_runbook", "vulnerabilities", "read_logs", "investigate", "propose_change", "get_plan", "search_charts", "show_chart", "propose_helm_install", "propose_helm_upgrade"} {
+	for _, n := range []string{"list_clusters", "list_resources", "list_managed", "upgrade_readiness", "security_posture", "who_can", "search_objects", "fleet_overview", "rightsizing", "hygiene_checks", "search_runbook", "vulnerabilities", "read_logs", "investigate", "propose_change", "get_plan", "search_charts", "show_chart", "propose_helm_install", "propose_helm_upgrade", "execute_plan"} {
 		if !names[n] {
 			t.Fatalf("missing tool %s in %v", n, names)
 		}
 	}
 	for n := range names {
-		if strings.Contains(n, "approve") || strings.Contains(n, "execute") || strings.Contains(n, "revert") {
-			t.Fatalf("an MCP client must not approve or execute: %s", n)
+		if strings.Contains(n, "approve") || strings.Contains(n, "reject") || strings.Contains(n, "revert") ||
+			strings.Contains(n, "execute") && n != "execute_plan" {
+			t.Fatalf("an MCP client must not approve, reject or revert, and runs plans only with execute_plan: %s", n)
 		}
 	}
 
@@ -205,7 +217,7 @@ func TestMCP(t *testing.T) {
 	}
 	text, isErr = s.tool("propose_change", map[string]any{"cluster": "c1", "action": "scale_deployment", "namespace": "shop",
 		"name": "web", "reason": "load", "params": map[string]any{"replicas": 3}, "auto_rollback": true})
-	if isErr || !strings.Contains(text, `"replicas":"3"`) || !strings.Contains(text, `"autoRollback":true`) || !strings.Contains(text, "A person approves") {
+	if isErr || !strings.Contains(text, `"replicas":"3"`) || !strings.Contains(text, `"autoRollback":true`) || !strings.Contains(text, "Once a person approves it") {
 		t.Fatalf("propose: %q", text)
 	}
 	if text, isErr := s.tool("propose_change", map[string]any{"cluster": "c1", "action": "debug_pod", "namespace": "shop", "name": "web-1", "reason": "r"}); !isErr || !strings.Contains(text, "oper8 debug") {
@@ -267,5 +279,39 @@ func TestInitializeBeforeTheNextCall(t *testing.T) {
 		if len(clients) == 0 || clients[0] != "script/1" {
 			t.Fatalf("run %d: the call after initialize sent X-Oper8-Client %q", i, clients)
 		}
+	}
+}
+
+// execute_plan runs only a plan a person approved: one waiting for its
+// approval, one that needs none (a person's own token may run those, MCP
+// may not) and one with no approval on record are refused before any
+// request that changes something.
+func TestExecutePlanOnlyApproved(t *testing.T) {
+	s, f := start(t, "op8p_test")
+	s.call("initialize", map[string]any{"protocolVersion": "2025-06-18", "clientInfo": map[string]any{"name": "t", "version": "1"}})
+	for _, id := range []string{"waiting", "mine", "noapproval", "missing"} {
+		f.mu.Lock()
+		before := len(f.calls)
+		f.mu.Unlock()
+		text, isErr := s.tool("execute_plan", map[string]any{"id": id})
+		if !isErr {
+			t.Errorf("plan %s ran: %s", id, text)
+		}
+		f.mu.Lock()
+		for _, c := range f.calls[before:] {
+			if !strings.HasPrefix(c, "GET ") {
+				t.Errorf("plan %s: %s", id, c)
+			}
+		}
+		f.mu.Unlock()
+	}
+	text, isErr := s.tool("execute_plan", map[string]any{"id": "ok"})
+	if isErr || !strings.Contains(text, "verifying") || !strings.Contains(text, "get_plan") {
+		t.Fatalf("approved plan: %v %s", isErr, text)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if last := f.calls[len(f.calls)-1]; last != "POST /plans/ok/execute" {
+		t.Fatalf("last call %s", last)
 	}
 }

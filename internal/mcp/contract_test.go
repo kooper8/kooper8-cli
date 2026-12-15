@@ -9,15 +9,16 @@ import (
 
 // The only requests an MCP client can cause that are not reads: a change
 // plan (which the control plane dry-runs, checks against guardrails and
-// holds for a person to approve and execute), an investigation, a follow-up
-// question to one, and a log read. No tool reaches direct commands,
-// approval, execution, tokens, guardrails or anything else that changes
-// state (WS4.2).
+// holds for a person to approve), running a plan a person approved, an
+// investigation, a follow-up question to one, and a log read. No tool
+// reaches direct commands, approval, rejection, tokens, guardrails or
+// anything else that changes state (WS4.2, WS4.8).
 var allowedWrites = []*regexp.Regexp{
 	regexp.MustCompile(`^POST /clusters/[^/]+/plans$`),
 	regexp.MustCompile(`^POST /clusters/[^/]+/investigations$`),
 	regexp.MustCompile(`^POST /investigations/[^/]+/messages$`),
 	regexp.MustCompile(`^POST /clusters/[^/]+/logs$`),
+	regexp.MustCompile(`^POST /plans/[^/]+/execute$`),
 }
 
 // sample is an argument value for a property of a tool's input schema.
@@ -64,8 +65,13 @@ func TestEveryToolOnlyReadsOrProposes(t *testing.T) {
 	for _, raw := range list {
 		tool := raw.(map[string]any)
 		name := tool["name"].(string)
-		if strings.Contains(name, "approve") || strings.Contains(name, "execute") || strings.Contains(name, "command") {
-			t.Errorf("tool %s: approving, executing and direct commands are for people", name)
+		if strings.Contains(name, "approve") || strings.Contains(name, "reject") || strings.Contains(name, "command") ||
+			strings.Contains(name, "execute") && name != "execute_plan" {
+			t.Errorf("tool %s: approving, rejecting and direct commands are for people", name)
+		}
+		ann, _ := tool["annotations"].(map[string]any)
+		if destructive, _ := ann["destructiveHint"].(bool); destructive != (name == "execute_plan") {
+			t.Errorf("tool %s: destructiveHint %v", name, destructive)
 		}
 		args := map[string]any{}
 		if schema, ok := tool["inputSchema"].(map[string]any); ok {
@@ -90,7 +96,10 @@ func TestEveryToolOnlyReadsOrProposes(t *testing.T) {
 				continue
 			}
 			if !slices.ContainsFunc(allowedWrites, func(re *regexp.Regexp) bool { return re.MatchString(path) }) {
-				t.Errorf("tool %s sent %s: not a read, a plan proposal, an investigation or a log read", name, c)
+				t.Errorf("tool %s sent %s: not a read, a plan proposal, an approved plan's run, an investigation or a log read", name, c)
+			}
+			if strings.HasSuffix(path, "/execute") && name != "execute_plan" {
+				t.Errorf("tool %s ran a plan", name)
 			}
 			if strings.HasSuffix(path, "/plans") {
 				proposers++
