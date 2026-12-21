@@ -77,7 +77,7 @@ Change plans:
   oper8 plan ID
   oper8 propose CLUSTER ACTION [NS/]NAME [key=value ...] [--reason R] [--auto-rollback]
   oper8 debug CLUSTER NS/POD [--image I] [--target C] [--minutes N] [--reason R]
-                                       propose a debug session for yourself (another person approves)
+                                       propose a debug session for yourself (a person approves it)
   oper8 apply CLUSTER -f FILE [-n NS] [--reason R] [--auto-rollback]
                                        propose a manifest (one object; - reads stdin)
   oper8 install CLUSTER NS/RELEASE REPO/CHART --version V [-f values.yaml] [--reason R] [--auto-rollback] [--skip-crds] [--disable-hooks]
@@ -1229,6 +1229,10 @@ type plan struct {
 	AutoRollback                                                      bool
 	Preflight                                                         *struct {
 		Message string
+		Explain *struct {
+			Summary, Impact, Undo string
+			Watch                 []string
+		}
 		Deletes bool
 		Risk    struct {
 			Level   string
@@ -1322,6 +1326,13 @@ func printPlan(w io.Writer, p plan) {
 	}
 	fmt.Fprintln(w)
 	if pf := p.Preflight; pf != nil {
+		if e := pf.Explain; e != nil {
+			fmt.Fprintf(w, "\nIn plain words: %s\n  %s\n", e.Summary, e.Impact)
+			for _, x := range e.Watch {
+				fmt.Fprintln(w, "  Watch: "+x)
+			}
+			fmt.Fprintln(w, "  Going back: "+e.Undo)
+		}
 		fmt.Fprintf(w, "\nDry run: risk %s", pf.Risk.Level)
 		if len(pf.Risk.Reasons) > 0 {
 			fmt.Fprintf(w, " (%s)", strings.Join(pf.Risk.Reasons, "; "))
@@ -1438,7 +1449,7 @@ func debugSession(c *cmd, parse func() ([]string, error)) error {
 	var p plan
 	_ = json.Unmarshal(raw, &p)
 	printPlan(c.out, p)
-	fmt.Fprintf(c.out, "\nProposed, not granted. Once someone else approves: oper8 execute %s\n", p.ID)
+	fmt.Fprintf(c.out, "\nProposed, not granted. Once it is approved: oper8 execute %s\n", p.ID)
 	return nil
 }
 
