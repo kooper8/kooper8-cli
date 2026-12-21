@@ -115,7 +115,7 @@ func TestEveryToolOnlyReadsOrProposes(t *testing.T) {
 	f.mu.Lock()
 	for _, c := range f.clients {
 		if c != "claude-code/2.1X-Evil: 1" {
-			t.Errorf("X-Oper8-Client %q", c)
+			t.Errorf("X-Kooper8-Client %q", c)
 			break
 		}
 	}

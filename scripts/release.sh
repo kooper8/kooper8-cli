@@ -20,12 +20,12 @@ rm -rf dist
 mkdir dist
 for p in $PLATFORMS; do
   os=${p%/*} arch=${p#*/}
-  name="oper8_${VERSION#v}_${os}_${arch}"
-  bin=oper8
-  [[ $os == windows ]] && bin=oper8.exe
+  name="kooper8_${VERSION#v}_${os}_${arch}"
+  bin=kooper8
+  [[ $os == windows ]] && bin=kooper8.exe
   mkdir "dist/$name"
   CGO_ENABLED=0 GOOS=$os GOARCH=$arch GOWORK=off go build -trimpath \
-    -ldflags "-s -w -X main.version=$VERSION" -o "dist/$name/$bin" ./cmd/oper8
+    -ldflags "-s -w -X main.version=$VERSION" -o "dist/$name/$bin" ./cmd/kooper8
   cp LICENSE README.md "dist/$name/"
   if [[ $os == windows ]]; then
     (cd dist && zip -qr "$name.zip" "$name")

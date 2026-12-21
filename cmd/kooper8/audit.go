@@ -1,6 +1,6 @@
 package main
 
-// oper8 audit verify | export: the tenant's audit log, checked and
+// kooper8 audit verify | export: the tenant's audit log, checked and
 // exported on this machine (WS4.6).
 
 import (
@@ -15,8 +15,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/oper8-live/oper8-cli/internal/auditchain"
-	"github.com/oper8-live/oper8-cli/internal/client"
+	"github.com/kooper8/kooper8-cli/internal/auditchain"
+	"github.com/kooper8/kooper8-cli/internal/client"
 )
 
 // auditColumns are the details given their own CSV column: who acted, as
@@ -65,7 +65,7 @@ func auditCmd(c *cmd, parse func() ([]string, error)) error {
 	if err != nil {
 		return err
 	}
-	usage := errors.New("usage: oper8 audit verify | oper8 audit export [--format json|csv] [--out FILE]")
+	usage := errors.New("usage: kooper8 audit verify | kooper8 audit export [--format json|csv] [--out FILE]")
 	if len(pos) != 1 {
 		return usage
 	}

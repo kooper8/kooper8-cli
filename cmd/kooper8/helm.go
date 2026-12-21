@@ -11,7 +11,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/oper8-live/oper8-cli/internal/client"
+	"github.com/kooper8/kooper8-cli/internal/client"
 )
 
 // The chart catalog: browse charts, and propose installing, upgrading
@@ -56,10 +56,10 @@ func chartSource(ctx context.Context, api *client.Client, arg, adHoc string) (ur
 			return q, chart, nil
 		}
 	}
-	return nil, "", fmt.Errorf("no chart repository named %q (oper8 charts repos lists them)", repo)
+	return nil, "", fmt.Errorf("no chart repository named %q (kooper8 charts repos lists them)", repo)
 }
 
-// charts: oper8 charts repos | search QUERY | list REPO [--url URL] [FILTER] | show CHART [--version V] [--values]
+// charts: kooper8 charts repos | search QUERY | list REPO [--url URL] [FILTER] | show CHART [--version V] [--values]
 func chartsCmd(c *cmd, parse func() ([]string, error)) error {
 	adHoc := c.fs.String("url", "", "a repository URL (https:// or oci://), when the org allows any")
 	version := c.fs.String("version", "", "a chart version (default: the newest stable)")
@@ -100,7 +100,7 @@ func chartsCmd(c *cmd, parse func() ([]string, error)) error {
 
 	case "search":
 		if len(pos) < 2 {
-			return errors.New("usage: oper8 charts search QUERY")
+			return errors.New("usage: kooper8 charts search QUERY")
 		}
 		var raw json.RawMessage
 		if err := api.Get(c.ctx, "/helm/artifacthub?limit=30&q="+url.QueryEscape(strings.Join(pos[1:], " ")), &raw); err != nil {
@@ -126,7 +126,7 @@ func chartsCmd(c *cmd, parse func() ([]string, error)) error {
 			rows = append(rows, []string{name, p.Version, dash(p.AppVersion), clip(p.Description, 60)})
 		}
 		c.table(rows)
-		fmt.Fprintf(c.out, "\n%d found. Install one with: oper8 install CLUSTER NS/RELEASE hub:REPO/CHART --version V\n", out.Total)
+		fmt.Fprintf(c.out, "\n%d found. Install one with: kooper8 install CLUSTER NS/RELEASE hub:REPO/CHART --version V\n", out.Total)
 		return nil
 
 	case "list":
@@ -148,7 +148,7 @@ func chartsCmd(c *cmd, parse func() ([]string, error)) error {
 				filter = pos[2]
 			}
 		default:
-			return errors.New("usage: oper8 charts list REPO [FILTER] | oper8 charts list --url URL [FILTER]")
+			return errors.New("usage: kooper8 charts list REPO [FILTER] | kooper8 charts list --url URL [FILTER]")
 		}
 		q.Set("q", filter)
 		var raw json.RawMessage
@@ -178,7 +178,7 @@ func chartsCmd(c *cmd, parse func() ([]string, error)) error {
 
 	case "show":
 		if len(pos) != 2 {
-			return errors.New("usage: oper8 charts show REPO/CHART|hub:REPO/CHART [--version V] [--values] [--readme]")
+			return errors.New("usage: kooper8 charts show REPO/CHART|hub:REPO/CHART [--version V] [--values] [--readme]")
 		}
 		q, chart, err := chartSource(c.ctx, api, pos[1], *adHoc)
 		if err != nil {
@@ -266,7 +266,7 @@ func installChart(c *cmd, parse func() ([]string, error)) error {
 		return err
 	}
 	if *version == "" {
-		return errors.New("--version is required (oper8 charts show lists the newest)")
+		return errors.New("--version is required (kooper8 charts show lists the newest)")
 	}
 	ns, release, ok := strings.Cut(pos[1], "/")
 	if !ok || ns == "" || release == "" {
@@ -332,7 +332,7 @@ func upgradeChart(c *cmd, parse func() ([]string, error)) error {
 		return errors.New("the release is NS/RELEASE")
 	}
 	if len(pos) == 3 && *version == "" {
-		return errors.New("--version is required with a chart (oper8 charts show lists the newest)")
+		return errors.New("--version is required with a chart (kooper8 charts show lists the newest)")
 	}
 	if len(pos) == 2 && *file == "" {
 		return errors.New("nothing to change: give -f values.yaml, or a chart and --version")
@@ -443,7 +443,7 @@ func (c *cmd) proposeBody(api *client.Client, cluster string, body map[string]an
 	var p plan
 	_ = json.Unmarshal(raw, &p)
 	printPlan(c.out, p)
-	fmt.Fprintf(c.out, "\nProposed, nothing changed yet. It runs after approval: oper8 approve %s, then oper8 execute %s.\n", p.ID, p.ID)
+	fmt.Fprintf(c.out, "\nProposed, nothing changed yet. It runs after approval: kooper8 approve %s, then kooper8 execute %s.\n", p.ID, p.ID)
 	return nil
 }
 

@@ -1,4 +1,4 @@
-// Package auditchain checks an oper8 audit log's hash chain on this
+// Package auditchain checks an kooper8 audit log's hash chain on this
 // machine, from the records alone: each record's hash is
 // SHA-256(prevHash || canonical JSON of the record), and the first
 // record's prevHash is 32 zero bytes. It must match the control plane's

@@ -9,7 +9,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"github.com/oper8-live/oper8-cli/internal/mcp"
+	"github.com/kooper8/kooper8-cli/internal/mcp"
 )
 
 // WS4.7: text from a cluster that tries to steer the model is returned as

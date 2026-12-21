@@ -1,4 +1,4 @@
-// Package client talks to the oper8 admin API with a personal access
+// Package client talks to the kooper8 admin API with a personal access
 // token, and keeps the CLI's settings.
 package client
 
@@ -19,20 +19,20 @@ import (
 )
 
 // UserAgent is sent with every request; the command sets it to
-// "oper8-cli/<version>".
-var UserAgent = "oper8-cli"
+// "kooper8-cli/<version>".
+var UserAgent = "kooper8-cli"
 
 // Config is where the API is and how to authenticate to it.
 type Config struct {
-	URL    string `json:"url"`    // the API's base URL, e.g. https://oper8.example.com/api
+	URL    string `json:"url"`    // the API's base URL, e.g. https://kooper8.example.com/api
 	Token  string `json:"token"`  // an op8p_ personal or op8g_ agent token
 	Tenant string `json:"tenant"` // optional: the token's own tenant
 }
 
-// Env reads the setting OPER8_<name>.
-func Env(name string) string { return os.Getenv("OPER8_" + name) }
+// Env reads the setting KOOPER8_<name>.
+func Env(name string) string { return os.Getenv("KOOPER8_" + name) }
 
-// ConfigPath is $OPER8_CONFIG, or oper8/config.json in the user's config
+// ConfigPath is $KOOPER8_CONFIG, or kooper8/config.json in the user's config
 // directory (~/.config, $XDG_CONFIG_HOME, ~/Library/Application Support).
 func ConfigPath() (string, error) {
 	if p := Env("CONFIG"); p != "" {
@@ -42,11 +42,11 @@ func ConfigPath() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, "oper8", "config.json"), nil
+	return filepath.Join(dir, "kooper8", "config.json"), nil
 }
 
-// Load reads the saved config, then OPER8_URL, OPER8_TOKEN and
-// OPER8_TENANT over it.
+// Load reads the saved config, then KOOPER8_URL, KOOPER8_TOKEN and
+// KOOPER8_TENANT over it.
 func Load() (Config, error) {
 	var c Config
 	if p, err := ConfigPath(); err == nil {
@@ -90,7 +90,7 @@ func Save(c Config) (string, error) {
 func CheckURL(raw string) (string, error) {
 	u, err := url.Parse(strings.TrimRight(raw, "/"))
 	if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") {
-		return "", errors.New("the URL must be http(s)://host[/path], e.g. https://oper8.example.com/api")
+		return "", errors.New("the URL must be http(s)://host[/path], e.g. https://kooper8.example.com/api")
 	}
 	if u.Scheme == "http" {
 		h := u.Hostname()
@@ -106,11 +106,11 @@ type Client struct {
 	Config
 	HTTP *http.Client
 	// caller is the program driving this client, such as an MCP client
-	// ("claude-code/2.1"), sent as X-Oper8-Client for the audit log.
+	// ("claude-code/2.1"), sent as X-Kooper8-Client for the audit log.
 	caller atomic.Pointer[string]
 }
 
-// SetCaller names the program driving this client (see X-Oper8-Client).
+// SetCaller names the program driving this client (see X-Kooper8-Client).
 // It is bounded and stripped to printable ASCII: it is the caller's claim,
 // recorded as such, never trusted.
 func (c *Client) SetCaller(name string) {
@@ -126,7 +126,7 @@ func (c *Client) SetCaller(name string) {
 
 func New(c Config) (*Client, error) {
 	if c.URL == "" {
-		return nil, errors.New("not logged in: run oper8 login --url URL --token TOKEN (or set OPER8_URL and OPER8_TOKEN)")
+		return nil, errors.New("not logged in: run kooper8 login --url URL --token TOKEN (or set KOOPER8_URL and KOOPER8_TOKEN)")
 	}
 	u, err := CheckURL(c.URL)
 	if err != nil {
@@ -166,11 +166,11 @@ func (c *Client) Do(ctx context.Context, method, path string, body, out any) err
 		req.Header.Set("Authorization", "Bearer "+c.Token)
 	}
 	if c.Tenant != "" {
-		req.Header.Set("X-Oper8-Tenant", c.Tenant)
+		req.Header.Set("X-Kooper8-Tenant", c.Tenant)
 	}
 	req.Header.Set("User-Agent", UserAgent)
 	if v := c.caller.Load(); v != nil && *v != "" {
-		req.Header.Set("X-Oper8-Client", *v)
+		req.Header.Set("X-Kooper8-Client", *v)
 	}
 	resp, err := c.HTTP.Do(req)
 	if err != nil {

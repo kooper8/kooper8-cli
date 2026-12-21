@@ -1,6 +1,6 @@
-// Command oper8 is the oper8 command line: cluster state, redacted
+// Command kooper8 is the kooper8 command line: cluster state, redacted
 // logs, investigations and change plans, through the admin API with a
-// personal access token. `oper8 mcp` serves the same to an MCP client.
+// personal access token. `kooper8 mcp` serves the same to an MCP client.
 package main
 
 import (
@@ -20,85 +20,85 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/oper8-live/oper8-cli/internal/client"
-	"github.com/oper8-live/oper8-cli/internal/mcp"
+	"github.com/kooper8/kooper8-cli/internal/client"
+	"github.com/kooper8/kooper8-cli/internal/mcp"
 )
 
-const usage = `oper8: operate your clusters from the command line.
+const usage = `kooper8: operate your clusters from the command line.
 
 Setup:
-  oper8 login --url URL [--tenant T]     save the API URL and a token (read from stdin or OPER8_TOKEN)
-  oper8 whoami
-  oper8 version
+  kooper8 login --url URL [--tenant T]     save the API URL and a token (read from stdin or KOOPER8_TOKEN)
+  kooper8 whoami
+  kooper8 version
 
 Clusters:
-  oper8 clusters
-  oper8 get CLUSTER KIND [-n NS]         pods, deployments, nodes, events, or any collected kind
-  oper8 logs CLUSTER NS/POD [-c C] [--tail N] [--since 10m] [--previous]
-  oper8 releases CLUSTER                 Helm releases, Argo CD applications, Flux objects and what they manage
-  oper8 search QUERY... [--limit N]       one query over every cluster, e.g. oper8 search kind:Pod phase:Failed label:app=web
-  oper8 fleet                            every cluster's version, health and security finding counts
-  oper8 rightsize CLUSTER [--days 7] [--min-hours 24]
+  kooper8 clusters
+  kooper8 get CLUSTER KIND [-n NS]         pods, deployments, nodes, events, or any collected kind
+  kooper8 logs CLUSTER NS/POD [-c C] [--tail N] [--since 10m] [--previous]
+  kooper8 releases CLUSTER                 Helm releases, Argo CD applications, Flux objects and what they manage
+  kooper8 search QUERY... [--limit N]       one query over every cluster, e.g. kooper8 search kind:Pod phase:Failed label:app=web
+  kooper8 fleet                            every cluster's version, health and security finding counts
+  kooper8 rightsize CLUSTER [--days 7] [--min-hours 24]
                                        requests vs. observed use per workload, and recommended requests
-  oper8 access                           access requests (admins: the tenant's; others: their own)
-  oper8 access request ROLE --for 1h --reason TEXT
+  kooper8 access                           access requests (admins: the tenant's; others: their own)
+  kooper8 access request ROLE --for 1h --reason TEXT
                                        ask for a higher role for a while; another admin approves
-  oper8 access approve|deny|revoke|cancel ID [--comment TEXT]
-  oper8 audit verify                     check the audit log's hash chain on this machine, and ask the server
-  oper8 audit export [--format json|csv] [--out FILE]
+  kooper8 access approve|deny|revoke|cancel ID [--comment TEXT]
+  kooper8 audit verify                     check the audit log's hash chain on this machine, and ask the server
+  kooper8 audit export [--format json|csv] [--out FILE]
                                        the audit log, oldest first, with agent and policy fields as columns
-  oper8 vulns [CLUSTER] [--severity high] [--images] [--refresh]
+  kooper8 vulns [CLUSTER] [--severity high] [--images] [--refresh]
                                        CVEs in running images (from Trivy Operator's scans), fleet-wide or one cluster
-  oper8 runbook [QUERY...] [--cluster C] past incidents people recorded, best match first (newest without a query)
-  oper8 outcome INVESTIGATION confirmed|wrong [--plan ID] [--note TEXT]
+  kooper8 runbook [QUERY...] [--cluster C] past incidents people recorded, best match first (newest without a query)
+  kooper8 outcome INVESTIGATION confirmed|wrong [--plan ID] [--note TEXT]
                                        record whether an investigation's root cause was right and what fixed it
-  oper8 checks [ID]                      scheduled checks and their last run; with an ID, its recent runs
-  oper8 checks add NAME --type posture|search|rightsizing [--query Q] [--cluster GLOB] [--every 24h] [--min-severity high] [--slack]
-  oper8 checks run ID | oper8 checks rm ID run a check now (what is new and resolved since its last run) | delete it
-  oper8 posture CLUSTER [--system]        RBAC and Pod Security findings
-  oper8 who-can CLUSTER VERB RESOURCE [-n NS]
+  kooper8 checks [ID]                      scheduled checks and their last run; with an ID, its recent runs
+  kooper8 checks add NAME --type posture|search|rightsizing [--query Q] [--cluster GLOB] [--every 24h] [--min-severity high] [--slack]
+  kooper8 checks run ID | kooper8 checks rm ID run a check now (what is new and resolved since its last run) | delete it
+  kooper8 posture CLUSTER [--system]        RBAC and Pod Security findings
+  kooper8 who-can CLUSTER VERB RESOURCE [-n NS]
                                        who may do it, and through which binding (resource: secrets, pods/exec, deployments.apps)
-  oper8 upgrade CLUSTER [--to 1.32] [--refresh]
+  kooper8 upgrade CLUSTER [--to 1.32] [--refresh]
                                        upgrade readiness: removed APIs in use, version skew, drain blockers
 
 Investigations (read-only, by the AI investigator):
-  oper8 investigate CLUSTER QUESTION [--focus Kind/ns/name] [--no-wait]
-  oper8 investigations [--cluster C]
-  oper8 investigation ID
+  kooper8 investigate CLUSTER QUESTION [--focus Kind/ns/name] [--no-wait]
+  kooper8 investigations [--cluster C]
+  kooper8 investigation ID
 
 Charts:
-  oper8 charts repos                     the org's chart repositories
-  oper8 charts search QUERY...           search Artifact Hub
-  oper8 charts list REPO [FILTER]        a repository's charts (--url URL for any repository)
-  oper8 charts show REPO/CHART [--version V] [--values] [--readme]
+  kooper8 charts repos                     the org's chart repositories
+  kooper8 charts search QUERY...           search Artifact Hub
+  kooper8 charts list REPO [FILTER]        a repository's charts (--url URL for any repository)
+  kooper8 charts show REPO/CHART [--version V] [--values] [--readme]
 
 Change plans:
-  oper8 plans [--cluster C] [--state preflighted,approved]
-  oper8 plan ID
-  oper8 propose CLUSTER ACTION [NS/]NAME [key=value ...] [--reason R] [--auto-rollback]
-  oper8 debug CLUSTER NS/POD [--image I] [--target C] [--minutes N] [--reason R]
+  kooper8 plans [--cluster C] [--state preflighted,approved]
+  kooper8 plan ID
+  kooper8 propose CLUSTER ACTION [NS/]NAME [key=value ...] [--reason R] [--auto-rollback]
+  kooper8 debug CLUSTER NS/POD [--image I] [--target C] [--minutes N] [--reason R]
                                        propose a debug session for yourself (a person approves it)
-  oper8 apply CLUSTER -f FILE [-n NS] [--reason R] [--auto-rollback]
+  kooper8 apply CLUSTER -f FILE [-n NS] [--reason R] [--auto-rollback]
                                        propose a manifest (one object; - reads stdin)
-  oper8 install CLUSTER NS/RELEASE REPO/CHART --version V [-f values.yaml] [--reason R] [--auto-rollback] [--skip-crds] [--disable-hooks]
+  kooper8 install CLUSTER NS/RELEASE REPO/CHART --version V [-f values.yaml] [--reason R] [--auto-rollback] [--skip-crds] [--disable-hooks]
                                        propose a chart install (hub:REPO/CHART for Artifact Hub; --url URL CHART for any repository)
-  oper8 upgrade-release CLUSTER NS/RELEASE [REPO/CHART --version V] [-f values.yaml] [--reset-values] [--disable-hooks] [--reason R]
-  oper8 rollback-release CLUSTER NS/RELEASE [--to N] [--disable-hooks] [--auto-rollback] [--reason R]
-  oper8 uninstall CLUSTER NS/RELEASE [--reason R]
+  kooper8 upgrade-release CLUSTER NS/RELEASE [REPO/CHART --version V] [-f values.yaml] [--reset-values] [--disable-hooks] [--reason R]
+  kooper8 rollback-release CLUSTER NS/RELEASE [--to N] [--disable-hooks] [--auto-rollback] [--reason R]
+  kooper8 uninstall CLUSTER NS/RELEASE [--reason R]
                                        propose removing a Helm release
-  oper8 approve ID [--comment C] [--yes]
-  oper8 reject ID --comment C
-  oper8 execute ID [--yes]
+  kooper8 approve ID [--comment C] [--yes]
+  kooper8 reject ID --comment C
+  kooper8 execute ID [--yes]
 
 MCP:
-  oper8 mcp                              an MCP server on stdio (read tools, investigations, proposals)
+  kooper8 mcp                              an MCP server on stdio (read tools, investigations, proposals)
 
-Every command takes -o json. OPER8_URL, OPER8_TOKEN and OPER8_TENANT override the saved config; OPER8_CONFIG moves it.
+Every command takes -o json. KOOPER8_URL, KOOPER8_TOKEN and KOOPER8_TENANT override the saved config; KOOPER8_CONFIG moves it.
 `
 
 // version is set by release builds:
 //
-//	go build -ldflags "-X main.version=v0.1.0" ./cmd/oper8
+//	go build -ldflags "-X main.version=v0.1.0" ./cmd/kooper8
 var version = "dev"
 
 // buildVersion is version, or for `go install ...@vX.Y.Z` (which sets no
@@ -114,11 +114,11 @@ func buildVersion() string {
 }
 
 func main() {
-	client.UserAgent = "oper8-cli/" + buildVersion()
+	client.UserAgent = "kooper8-cli/" + buildVersion()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	if err := run(ctx, os.Args[1:], os.Stdin, os.Stdout); err != nil {
-		fmt.Fprintln(os.Stderr, "oper8:", err)
+		fmt.Fprintln(os.Stderr, "kooper8:", err)
 		os.Exit(1)
 	}
 }
@@ -137,7 +137,7 @@ func run(ctx context.Context, args []string, in io.Reader, out io.Writer) error 
 		return nil
 	}
 	name, args := args[0], args[1:]
-	fs := flag.NewFlagSet("oper8 "+name, flag.ContinueOnError)
+	fs := flag.NewFlagSet("kooper8 "+name, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	output := fs.String("o", "", "output: json")
 	asJSON := new(bool)
@@ -145,7 +145,7 @@ func run(ctx context.Context, args []string, in io.Reader, out io.Writer) error 
 	parse := func() ([]string, error) {
 		pos, err := parseInterspersed(fs, args)
 		if err != nil {
-			return nil, fmt.Errorf("%s: %w (see oper8 help)", name, err)
+			return nil, fmt.Errorf("%s: %w (see kooper8 help)", name, err)
 		}
 		switch *output {
 		case "", "table":
@@ -157,7 +157,7 @@ func run(ctx context.Context, args []string, in io.Reader, out io.Writer) error 
 		return pos, nil
 	}
 	if name == "version" {
-		fmt.Fprintf(out, "oper8 %s (%s/%s)\n", buildVersion(), runtime.GOOS, runtime.GOARCH)
+		fmt.Fprintf(out, "kooper8 %s (%s/%s)\n", buildVersion(), runtime.GOOS, runtime.GOARCH)
 		return nil
 	}
 	if name == "login" {
@@ -175,7 +175,7 @@ func run(ctx context.Context, args []string, in io.Reader, out io.Writer) error 
 	}
 	h, ok := commands[name]
 	if !ok {
-		return fmt.Errorf("unknown command %q (see oper8 help)", name)
+		return fmt.Errorf("unknown command %q (see kooper8 help)", name)
 	}
 	return h(c, parse)
 }
@@ -268,7 +268,7 @@ func (c *cmd) raw(v json.RawMessage) error {
 
 func args(pos []string, n int, what string) error {
 	if len(pos) != n {
-		return fmt.Errorf("usage: oper8 %s", what)
+		return fmt.Errorf("usage: kooper8 %s", what)
 	}
 	return nil
 }
@@ -276,7 +276,7 @@ func args(pos []string, n int, what string) error {
 // ---- setup ----
 
 func (c *cmd) login(parse func() ([]string, error)) error {
-	u := c.fs.String("url", "", "the API's URL, e.g. https://oper8.example.com/api")
+	u := c.fs.String("url", "", "the API's URL, e.g. https://kooper8.example.com/api")
 	tenant := c.fs.String("tenant", "", "the token's tenant (optional)")
 	if _, err := parse(); err != nil {
 		return err
@@ -292,9 +292,9 @@ func (c *cmd) login(parse func() ([]string, error)) error {
 		tok = strings.TrimSpace(line)
 	}
 	// op8p_: a person's token. op8g_: an agent identity's (the console's
-	// Agents page), for an AI client through oper8 mcp.
+	// Agents page), for an AI client through kooper8 mcp.
 	if !strings.HasPrefix(tok, "op8p_") && !strings.HasPrefix(tok, "op8g_") {
-		return errors.New("that is not an oper8 API token (they start op8p_, or op8g_ for an agent)")
+		return errors.New("that is not an kooper8 API token (they start op8p_, or op8g_ for an agent)")
 	}
 	api, _ := client.New(client.Config{URL: base, Token: tok, Tenant: *tenant})
 	var me struct {
@@ -388,7 +388,7 @@ func releases(c *cmd, parse func() ([]string, error)) error {
 		return err
 	}
 	if len(pos) != 1 {
-		return fmt.Errorf("usage: oper8 releases CLUSTER")
+		return fmt.Errorf("usage: kooper8 releases CLUSTER")
 	}
 	api, err := connect()
 	if err != nil {
@@ -457,7 +457,7 @@ func rightsize(c *cmd, parse func() ([]string, error)) error {
 		return err
 	}
 	if len(pos) != 1 {
-		return errors.New("usage: oper8 rightsize CLUSTER [--days 7] [--min-hours 24]")
+		return errors.New("usage: kooper8 rightsize CLUSTER [--days 7] [--min-hours 24]")
 	}
 	api, err := connect()
 	if err != nil {
@@ -521,7 +521,7 @@ func searchFleet(c *cmd, parse func() ([]string, error)) error {
 		return err
 	}
 	if len(pos) == 0 {
-		return errors.New("usage: oper8 search QUERY... (e.g. kind:Pod phase:Failed)")
+		return errors.New("usage: kooper8 search QUERY... (e.g. kind:Pod phase:Failed)")
 	}
 	api, err := connect()
 	if err != nil {
@@ -579,7 +579,7 @@ func fleetOverview(c *cmd, parse func() ([]string, error)) error {
 		return err
 	}
 	if len(pos) != 0 {
-		return errors.New("usage: oper8 fleet")
+		return errors.New("usage: kooper8 fleet")
 	}
 	api, err := connect()
 	if err != nil {
@@ -624,7 +624,7 @@ func postureCheck(c *cmd, parse func() ([]string, error)) error {
 		return err
 	}
 	if len(pos) != 1 {
-		return errors.New("usage: oper8 posture CLUSTER [--system]")
+		return errors.New("usage: kooper8 posture CLUSTER [--system]")
 	}
 	api, err := connect()
 	if err != nil {
@@ -695,7 +695,7 @@ func whoCan(c *cmd, parse func() ([]string, error)) error {
 		return err
 	}
 	if len(pos) != 3 {
-		return errors.New("usage: oper8 who-can CLUSTER VERB RESOURCE [-n NAMESPACE]")
+		return errors.New("usage: kooper8 who-can CLUSTER VERB RESOURCE [-n NAMESPACE]")
 	}
 	api, err := connect()
 	if err != nil {
@@ -754,7 +754,7 @@ func upgradeCheck(c *cmd, parse func() ([]string, error)) error {
 		return err
 	}
 	if len(pos) != 1 {
-		return errors.New("usage: oper8 upgrade CLUSTER [--to 1.32] [--refresh]")
+		return errors.New("usage: kooper8 upgrade CLUSTER [--to 1.32] [--refresh]")
 	}
 	api, err := connect()
 	if err != nil {
@@ -995,7 +995,7 @@ func investigate(c *cmd, parse func() ([]string, error)) error {
 		return err
 	}
 	if len(pos) < 2 {
-		return errors.New("usage: oper8 investigate CLUSTER QUESTION")
+		return errors.New("usage: kooper8 investigate CLUSTER QUESTION")
 	}
 	body := map[string]any{"question": strings.Join(pos[1:], " ")}
 	if *focus != "" {
@@ -1052,7 +1052,7 @@ func waitInvestigation(ctx context.Context, api *client.Client, id string) (json
 		}
 		select {
 		case <-ctx.Done():
-			return nil, fmt.Errorf("stopped waiting; oper8 investigation %s shows it later", id)
+			return nil, fmt.Errorf("stopped waiting; kooper8 investigation %s shows it later", id)
 		case <-time.After(2 * time.Second):
 		}
 	}
@@ -1422,7 +1422,7 @@ func debugSession(c *cmd, parse func() ([]string, error)) error {
 	if err != nil {
 		return err
 	}
-	usage := errors.New("usage: oper8 debug CLUSTER NS/POD [--image I] [--target C] [--minutes N]")
+	usage := errors.New("usage: kooper8 debug CLUSTER NS/POD [--image I] [--target C] [--minutes N]")
 	if len(pos) != 2 {
 		return usage
 	}
@@ -1449,7 +1449,7 @@ func debugSession(c *cmd, parse func() ([]string, error)) error {
 	var p plan
 	_ = json.Unmarshal(raw, &p)
 	printPlan(c.out, p)
-	fmt.Fprintf(c.out, "\nProposed, not granted. Once it is approved: oper8 execute %s\n", p.ID)
+	fmt.Fprintf(c.out, "\nProposed, not granted. Once it is approved: kooper8 execute %s\n", p.ID)
 	return nil
 }
 
@@ -1461,7 +1461,7 @@ func propose(c *cmd, parse func() ([]string, error)) error {
 		return err
 	}
 	if len(pos) < 3 {
-		return errors.New("usage: oper8 propose CLUSTER ACTION [NS/]NAME [key=value ...]")
+		return errors.New("usage: kooper8 propose CLUSTER ACTION [NS/]NAME [key=value ...]")
 	}
 	body := map[string]any{"action": pos[1], "reason": *reason, "autoRollback": *auto}
 	if ns, name, ok := strings.Cut(pos[2], "/"); ok {
@@ -1538,7 +1538,7 @@ func applyFile(c *cmd, parse func() ([]string, error)) error {
 	var p plan
 	_ = json.Unmarshal(raw, &p)
 	printPlan(c.out, p)
-	fmt.Fprintf(c.out, "\nProposed, not applied. It runs after approval: oper8 approve %s, then oper8 execute %s.\n", p.ID, p.ID)
+	fmt.Fprintf(c.out, "\nProposed, not applied. It runs after approval: kooper8 approve %s, then kooper8 execute %s.\n", p.ID, p.ID)
 	return nil
 }
 
@@ -1737,7 +1737,7 @@ func checks(c *cmd, parse func() ([]string, error)) error {
 	if err != nil {
 		return err
 	}
-	usage := errors.New("usage: oper8 checks [ID] | oper8 checks add NAME --type T [...] | oper8 checks run ID | oper8 checks rm ID")
+	usage := errors.New("usage: kooper8 checks [ID] | kooper8 checks add NAME --type T [...] | kooper8 checks run ID | kooper8 checks rm ID")
 	verb := ""
 	if len(pos) > 0 {
 		verb = pos[0]
@@ -1749,7 +1749,7 @@ func checks(c *cmd, parse func() ([]string, error)) error {
 		if err := api.Do(c.ctx, "POST", "/hygiene/checks", body, &out); err != nil {
 			return err
 		}
-		fmt.Fprintf(c.out, "created %s (%s); its first run is within a minute, or: oper8 checks run %s\n", out.Name, out.ID, out.ID)
+		fmt.Fprintf(c.out, "created %s (%s); its first run is within a minute, or: kooper8 checks run %s\n", out.Name, out.ID, out.ID)
 		return nil
 	case verb == "run" && len(pos) == 2:
 		var raw json.RawMessage
@@ -1906,7 +1906,7 @@ func outcome(c *cmd, parse func() ([]string, error)) error {
 		return err
 	}
 	if len(pos) != 2 || (pos[1] != "confirmed" && pos[1] != "wrong") {
-		return errors.New("usage: oper8 outcome INVESTIGATION confirmed|wrong [--plan ID] [--note TEXT]")
+		return errors.New("usage: kooper8 outcome INVESTIGATION confirmed|wrong [--plan ID] [--note TEXT]")
 	}
 	api, err := connect()
 	if err != nil {
@@ -1930,7 +1930,7 @@ func vulnsCmd(c *cmd, parse func() ([]string, error)) error {
 		return err
 	}
 	if len(pos) > 1 {
-		return errors.New("usage: oper8 vulns [CLUSTER] [--severity high] [--images] [--refresh]")
+		return errors.New("usage: kooper8 vulns [CLUSTER] [--severity high] [--images] [--refresh]")
 	}
 	api, err := connect()
 	if err != nil {
@@ -2045,7 +2045,7 @@ func accessCmd(c *cmd, parse func() ([]string, error)) error {
 	if err != nil {
 		return err
 	}
-	usage := errors.New("usage: oper8 access | oper8 access request ROLE --for 1h --reason TEXT | oper8 access approve|deny|revoke|cancel ID")
+	usage := errors.New("usage: kooper8 access | kooper8 access request ROLE --for 1h --reason TEXT | kooper8 access approve|deny|revoke|cancel ID")
 	type view struct {
 		ID, Email, Role, BaseRole, Effective, Reason, Duration, DecidedBy, Comment string
 		CreatedAt                                                                  time.Time
@@ -2087,7 +2087,7 @@ func accessCmd(c *cmd, parse func() ([]string, error)) error {
 		if err := api.Do(c.ctx, "POST", "/access/requests", map[string]string{"role": pos[1], "duration": *dur, "reason": *reason}, &v); err != nil {
 			return err
 		}
-		fmt.Fprintf(c.out, "requested %s for %s (%s); an admin approves it in the console or with oper8 access approve %s\n", v.Role, v.Duration, v.ID, v.ID)
+		fmt.Fprintf(c.out, "requested %s for %s (%s); an admin approves it in the console or with kooper8 access approve %s\n", v.Role, v.Duration, v.ID, v.ID)
 		return nil
 	case len(pos) == 2 && (pos[0] == "approve" || pos[0] == "deny" || pos[0] == "revoke" || pos[0] == "cancel"):
 		var body any

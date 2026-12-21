@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/oper8-live/oper8-cli/internal/client"
-	"github.com/oper8-live/oper8-cli/internal/mcp"
+	"github.com/kooper8/kooper8-cli/internal/client"
+	"github.com/kooper8/kooper8-cli/internal/mcp"
 )
 
 // fakeAPI records requests and answers a few routes.
@@ -22,7 +22,7 @@ type fakeAPI struct {
 	mu    sync.Mutex
 	calls []string
 	polls int
-	// clients are the X-Oper8-Client headers of non-GET requests.
+	// clients are the X-Kooper8-Client headers of non-GET requests.
 	clients []string
 }
 
@@ -30,7 +30,7 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	f.calls = append(f.calls, r.Method+" "+r.URL.RequestURI())
 	if r.Method != http.MethodGet {
-		f.clients = append(f.clients, r.Header.Get("X-Oper8-Client"))
+		f.clients = append(f.clients, r.Header.Get("X-Kooper8-Client"))
 	}
 	f.mu.Unlock()
 	if r.Header.Get("Authorization") != "Bearer op8p_test" {
@@ -220,7 +220,7 @@ func TestMCP(t *testing.T) {
 	if isErr || !strings.Contains(text, `"replicas":"3"`) || !strings.Contains(text, `"autoRollback":true`) || !strings.Contains(text, "Once a person approves it") {
 		t.Fatalf("propose: %q", text)
 	}
-	if text, isErr := s.tool("propose_change", map[string]any{"cluster": "c1", "action": "debug_pod", "namespace": "shop", "name": "web-1", "reason": "r"}); !isErr || !strings.Contains(text, "oper8 debug") {
+	if text, isErr := s.tool("propose_change", map[string]any{"cluster": "c1", "action": "debug_pod", "namespace": "shop", "name": "web-1", "reason": "r"}); !isErr || !strings.Contains(text, "kooper8 debug") {
 		t.Fatalf("debug_pod through MCP: %v %q", isErr, text)
 	}
 	if _, isErr := s.tool("propose_change", map[string]any{"cluster": "c1", "action": "scale_deployment", "name": "web"}); !isErr {
@@ -277,7 +277,7 @@ func TestInitializeBeforeTheNextCall(t *testing.T) {
 		clients := slices.Clone(f.clients)
 		f.mu.Unlock()
 		if len(clients) == 0 || clients[0] != "script/1" {
-			t.Fatalf("run %d: the call after initialize sent X-Oper8-Client %q", i, clients)
+			t.Fatalf("run %d: the call after initialize sent X-Kooper8-Client %q", i, clients)
 		}
 	}
 }
