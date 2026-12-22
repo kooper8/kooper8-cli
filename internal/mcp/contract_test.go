@@ -54,7 +54,7 @@ func sample(name string, prop map[string]any) any {
 }
 
 func TestEveryToolOnlyReadsOrProposes(t *testing.T) {
-	s, f := start(t, "op8p_test")
+	s, f := start(t, "ko8p_test")
 	s.call("initialize", map[string]any{"protocolVersion": "2025-06-18",
 		"clientInfo": map[string]any{"name": "claude-code", "version": "2.1\r\nX-Evil: 1"}})
 	list := s.call("tools/list", map[string]any{})["result"].(map[string]any)["tools"].([]any)

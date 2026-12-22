@@ -27,12 +27,12 @@ type fake struct {
 }
 
 func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.Header.Get("Authorization") == "Bearer op8g_good" && r.URL.Path == "/me" {
+	if r.Header.Get("Authorization") == "Bearer ko8g_good" && r.URL.Path == "/me" {
 		_, _ = io.WriteString(w, `{"email":"ana@example.com","tenant":"default","role":"operator",
 			"agent":{"id":"agt_1","name":"sre-agent","ownerEmail":"ana@example.com"}}`)
 		return
 	}
-	if r.Header.Get("Authorization") != "Bearer op8p_good" {
+	if r.Header.Get("Authorization") != "Bearer ko8p_good" {
 		w.WriteHeader(401)
 		_, _ = io.WriteString(w, `{"error":"invalid or deleted API token"}`)
 		return
@@ -174,7 +174,7 @@ func TestLoginAndCommands(t *testing.T) {
 	if _, err := kooper8(t, "", "whoami"); err == nil || !strings.Contains(err.Error(), "not logged in") {
 		t.Fatalf("before login: %v", err)
 	}
-	if _, err := kooper8(t, "op8p_good\n", "login", "--url", "http://kooper8.example.com/api"); err == nil || !strings.Contains(err.Error(), "https") {
+	if _, err := kooper8(t, "ko8p_good\n", "login", "--url", "http://kooper8.example.com/api"); err == nil || !strings.Contains(err.Error(), "https") {
 		t.Fatalf("plain http to a remote host: %v", err)
 	}
 	if _, err := kooper8(t, "not-a-token\n", "login", "--url", url); err == nil {
@@ -182,21 +182,21 @@ func TestLoginAndCommands(t *testing.T) {
 	}
 	// An agent token is a token: the API decides (here, 401), and a good
 	// one logs in as the agent, which whoami says.
-	if _, err := kooper8(t, "op8g_agent\n", "login", "--url", url); err == nil || !strings.Contains(err.Error(), "401") {
+	if _, err := kooper8(t, "ko8g_agent\n", "login", "--url", url); err == nil || !strings.Contains(err.Error(), "401") {
 		t.Fatalf("an agent token: %v", err)
 	}
 	t.Setenv("KOOPER8_CONFIG", t.TempDir()+"/agent.json")
-	if out, err := kooper8(t, "op8g_good\n", "login", "--url", url); err != nil || !strings.Contains(out, "agent sre-agent (agt_1) acting for ana@example.com") {
+	if out, err := kooper8(t, "ko8g_good\n", "login", "--url", url); err != nil || !strings.Contains(out, "agent sre-agent (agt_1) acting for ana@example.com") {
 		t.Fatalf("agent login: %q %v", out, err)
 	}
 	if out, _ := kooper8(t, "", "whoami"); !strings.Contains(out, "agent sre-agent (agt_1) acting for ana@example.com, operator at most") {
 		t.Fatalf("agent whoami: %q", out)
 	}
 	t.Setenv("KOOPER8_CONFIG", "")
-	if _, err := kooper8(t, "op8p_bad\n", "login", "--url", url); err == nil || !strings.Contains(err.Error(), "401") {
+	if _, err := kooper8(t, "ko8p_bad\n", "login", "--url", url); err == nil || !strings.Contains(err.Error(), "401") {
 		t.Fatalf("a bad token: %v", err)
 	}
-	out, err := kooper8(t, "op8p_good\n", "login", "--url", url+"/")
+	out, err := kooper8(t, "ko8p_good\n", "login", "--url", url+"/")
 	if err != nil || !strings.Contains(out, "ana@example.com (operator in default)") {
 		t.Fatalf("login: %q %v", out, err)
 	}
@@ -208,7 +208,7 @@ func TestLoginAndCommands(t *testing.T) {
 		t.Fatalf("whoami: %q", out)
 	}
 	// The environment overrides the saved token.
-	t.Setenv("KOOPER8_TOKEN", "op8p_bad")
+	t.Setenv("KOOPER8_TOKEN", "ko8p_bad")
 	if _, err := kooper8(t, "", "whoami"); err == nil {
 		t.Fatal("KOOPER8_TOKEN ignored")
 	}
@@ -412,7 +412,7 @@ func TestVersion(t *testing.T) {
 // with the agent fields as columns.
 func TestAudit(t *testing.T) {
 	f, url := setup(t)
-	if _, err := kooper8(t, "op8p_good\n", "login", "--url", url); err != nil {
+	if _, err := kooper8(t, "ko8p_good\n", "login", "--url", url); err != nil {
 		t.Fatal(err)
 	}
 	prev := auditchain.Genesis
@@ -480,7 +480,7 @@ func TestAudit(t *testing.T) {
 // as its own words.
 func TestAgentPlan(t *testing.T) {
 	_, url := setup(t)
-	if _, err := kooper8(t, "op8p_good\n", "login", "--url", url); err != nil {
+	if _, err := kooper8(t, "ko8p_good\n", "login", "--url", url); err != nil {
 		t.Fatal(err)
 	}
 	out, err := kooper8(t, "", "plan", "p2")

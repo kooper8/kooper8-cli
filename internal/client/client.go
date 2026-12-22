@@ -25,7 +25,7 @@ var UserAgent = "kooper8-cli"
 // Config is where the API is and how to authenticate to it.
 type Config struct {
 	URL    string `json:"url"`    // the API's base URL, e.g. https://kooper8.example.com/api
-	Token  string `json:"token"`  // an op8p_ personal or op8g_ agent token
+	Token  string `json:"token"`  // a ko8p_ personal or ko8g_ agent token
 	Tenant string `json:"tenant"` // optional: the token's own tenant
 }
 
