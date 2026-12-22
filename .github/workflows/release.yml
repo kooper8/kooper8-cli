@@ -5,6 +5,9 @@ name: release
 # a cosign signature of SHA256SUMS. The signature is keyless: its
 # certificate names this workflow and the tag, so there is no signing key
 # to look after. README.md says how to verify a download.
+#
+# A stable release then updates the Homebrew formula in kooper8/homebrew-tap,
+# with a deploy key that can write only there (HOMEBREW_TAP_DEPLOY_KEY).
 on:
   push:
     tags: ["v*"]
@@ -41,3 +44,42 @@ jobs:
           [[ $TAG == *-* ]] && pre=(--prerelease)
           gh release create "$TAG" --verify-tag --title "$TAG" --generate-notes "${pre[@]}" \
             dist/*.tar.gz dist/*.zip dist/SHA256SUMS dist/SHA256SUMS.sigstore.json
+
+  homebrew:
+    needs: release
+    if: ${{ !contains(github.ref_name, '-') }} # not for pre-releases
+    runs-on: ubuntu-latest
+    steps:
+      - name: check the deploy key is set
+        env:
+          KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+        run: '[[ -n $KEY ]] || { echo "::error::HOMEBREW_TAP_DEPLOY_KEY is not set; the release is published, but the Homebrew formula was not updated"; exit 1; }'
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          path: cli
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: kooper8/homebrew-tap
+          ssh-key: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+          path: tap
+      - name: write the formula
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ github.ref_name }}
+        run: |
+          gh release download "$VERSION" -R "$GITHUB_REPOSITORY" -p SHA256SUMS
+          mkdir -p tap/Formula
+          cli/scripts/formula.sh SHA256SUMS > tap/Formula/kooper8.rb
+          ruby -c tap/Formula/kooper8.rb
+      - name: push it
+        working-directory: tap
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: |
+          git add Formula/kooper8.rb
+          git diff --cached --quiet && { echo "already up to date"; exit 0; }
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "kooper8 $VERSION"
+          git push

@@ -10,11 +10,37 @@ Operate your Kubernetes clusters through [kooper8](https://kooper8.dev) from the
 
 ## Install
 
-Download a binary for Linux, macOS or Windows from [Releases](https://github.com/kooper8/kooper8-cli/releases), or build it with Go:
+macOS and Linux:
 
 ```bash
-go install github.com/kooper8/kooper8-cli/cmd/kooper8@latest
+curl -fsSL https://kooper8.dev/install.sh | sh
 ```
+
+Homebrew:
+
+```bash
+brew install kooper8/tap/kooper8
+```
+
+Windows, in PowerShell:
+
+```powershell
+irm https://kooper8.dev/install.ps1 | iex
+```
+
+The scripts ([install.sh](scripts/install.sh), [install.ps1](scripts/install.ps1)) check the download against the release's `SHA256SUMS`. They need no administrator rights: the binary goes in `~/.local/bin`, or `%LOCALAPPDATA%\Programs\kooper8` on Windows. These environment variables change what they do:
+
+| Variable | Meaning |
+| --- | --- |
+| `KOOPER8_VERSION` | A version to install, e.g. `v0.1.0`. Default: the latest release |
+| `KOOPER8_INSTALL_DIR` | Where to put the binary |
+| `KOOPER8_DOWNLOAD_URL` | A mirror directory with the archives and `SHA256SUMS`. Needs `KOOPER8_VERSION` |
+
+Set them for the shell that runs the script: `curl -fsSL https://kooper8.dev/install.sh | KOOPER8_VERSION=v0.1.0 sh`.
+
+**Upgrade:** run the script again, or `brew upgrade kooper8`. **Uninstall:** delete the binary, or `brew uninstall kooper8`.
+
+You can also download an archive from [Releases](https://github.com/kooper8/kooper8-cli/releases). The binaries are not notarized by Apple, so macOS may block one downloaded in a browser; the script and Homebrew avoid that. With Go, `go install github.com/kooper8/kooper8-cli/cmd/kooper8@latest` works too.
 
 ## Use
 
@@ -58,7 +84,7 @@ go vet ./... && go test ./...
 go build -o kooper8 ./cmd/kooper8
 ```
 
-Pushing a tag `vX.Y.Z` publishes a release. `VERSION=vX.Y.Z scripts/release.sh` builds the same archives locally into `dist/`.
+Pushing a tag `vX.Y.Z` publishes a release. `VERSION=vX.Y.Z scripts/release.sh` builds the same archives locally into `dist/`, and `VERSION=vX.Y.Z scripts/test-install.sh` tests the installer on them. `kooper8.dev/install.sh` and `install.ps1` serve the scripts from `main`, so changes to them are live once merged.
 
 ## License
 
