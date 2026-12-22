@@ -36,7 +36,7 @@ func TestClusterTextIsData(t *testing.T) {
 		}
 	}))
 	t.Cleanup(api.Close)
-	s := startAt(t, api.URL, "op8p_test")
+	s := startAt(t, api.URL, "ko8p_test")
 	s.call("initialize", map[string]any{"protocolVersion": "2025-06-18"})
 
 	r := s.call("tools/call", map[string]any{"name": "list_resources", "arguments": map[string]any{"cluster": "c1", "kind": "Pod"}})

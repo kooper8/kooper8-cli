@@ -38,7 +38,7 @@ kooper8 propose prod-eu-1 scale_deployment shop/web replicas=4 --reason "peak tr
 { "mcpServers": { "kooper8": { "command": "kooper8", "args": ["mcp"] } } }
 ```
 
-An assistant can read, investigate and propose changes. It can run a plan only after a person approves it, and it has no tool to approve one. Give it its own agent token (`op8g_`, from the console's **Agents** page) rather than yours, so its access is scoped and its actions are audited under its own name.
+An assistant can read, investigate and propose changes. It can run a plan only after a person approves it, and it has no tool to approve one. Give it its own agent token (`ko8g_`, from the console's **Agents** page) rather than yours, so its access is scoped and its actions are audited under its own name.
 
 ## Verify a download
 

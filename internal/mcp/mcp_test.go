@@ -33,7 +33,7 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.clients = append(f.clients, r.Header.Get("X-Kooper8-Client"))
 	}
 	f.mu.Unlock()
-	if r.Header.Get("Authorization") != "Bearer op8p_test" {
+	if r.Header.Get("Authorization") != "Bearer ko8p_test" {
 		w.WriteHeader(401)
 		_, _ = io.WriteString(w, `{"error":"invalid or deleted API token"}`)
 		return
@@ -164,7 +164,7 @@ func (s *session) tool(name string, args any) (string, bool) {
 
 func TestMCP(t *testing.T) {
 	mcp.InvestigationWait = 20 * time.Second
-	s, f := start(t, "op8p_test")
+	s, f := start(t, "ko8p_test")
 
 	init := s.call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{}, "clientInfo": map[string]any{"name": "t"}})
 	res := init["result"].(map[string]any)
@@ -248,7 +248,7 @@ func TestMCP(t *testing.T) {
 }
 
 func TestMCPBadToken(t *testing.T) {
-	s, _ := start(t, "op8p_wrong")
+	s, _ := start(t, "ko8p_wrong")
 	s.call("initialize", map[string]any{"protocolVersion": "2025-06-18"})
 	if text, isErr := s.tool("list_clusters", nil); !isErr || !strings.Contains(text, "401") {
 		t.Fatalf("bad token: %q %v", text, isErr)
@@ -262,7 +262,7 @@ func TestInitializeBeforeTheNextCall(t *testing.T) {
 	for i := 0; i < 50; i++ {
 		f := &fakeAPI{}
 		srv := httptest.NewServer(f)
-		api, err := client.New(client.Config{URL: srv.URL, Token: "op8p_test"})
+		api, err := client.New(client.Config{URL: srv.URL, Token: "ko8p_test"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -287,7 +287,7 @@ func TestInitializeBeforeTheNextCall(t *testing.T) {
 // may not) and one with no approval on record are refused before any
 // request that changes something.
 func TestExecutePlanOnlyApproved(t *testing.T) {
-	s, f := start(t, "op8p_test")
+	s, f := start(t, "ko8p_test")
 	s.call("initialize", map[string]any{"protocolVersion": "2025-06-18", "clientInfo": map[string]any{"name": "t", "version": "1"}})
 	for _, id := range []string{"waiting", "mine", "noapproval", "missing"} {
 		f.mu.Lock()
