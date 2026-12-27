@@ -245,7 +245,7 @@ var (
 
 var tools = map[string]tool{
 	"list_clusters": {
-		desc:   "The clusters connected to kooper8, with their Kubernetes and agent versions and whether writes are enabled.",
+		desc:   "The clusters connected to kooper8, with their display names (displayName, what people call them; other tools take the id), Kubernetes and agent versions and whether writes are enabled.",
 		schema: obj(nil, map[string]any{}), readOnly: true,
 		run: func(ctx context.Context, api *client.Client, _ argv) (string, error) {
 			return get(ctx, api, "/clusters")
