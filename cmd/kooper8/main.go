@@ -364,6 +364,7 @@ func clusters(c *cmd, parse func() ([]string, error)) error {
 	}
 	var list []struct {
 		ID          string
+		DisplayName string
 		Protocol    string
 		ConnectedAt time.Time
 		Hello       struct {
@@ -374,9 +375,9 @@ func clusters(c *cmd, parse func() ([]string, error)) error {
 	if err := json.Unmarshal(raw, &list); err != nil {
 		return err
 	}
-	rows := [][]string{{"CLUSTER", "KUBERNETES", "AGENT", "WRITES", "CONNECTED"}}
+	rows := [][]string{{"CLUSTER", "NAME", "KUBERNETES", "AGENT", "WRITES", "CONNECTED"}}
 	for _, cl := range list {
-		rows = append(rows, []string{cl.ID, cl.Hello.KubeVersion, cl.Hello.AgentVersion, onOff(cl.Hello.WriteEnabled), ago(cl.ConnectedAt)})
+		rows = append(rows, []string{cl.ID, cl.DisplayName, cl.Hello.KubeVersion, cl.Hello.AgentVersion, onOff(cl.Hello.WriteEnabled), ago(cl.ConnectedAt)})
 	}
 	c.table(rows)
 	return nil
